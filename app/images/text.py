@@ -27,8 +27,10 @@ _EXTRA_GLYPHS = frozenset(
     chr(code)
     for code in (
         0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D,  # dashes and curly quotes
-        0x2022, 0x2026, 0x2190, 0x2192, 0x2194,  # bullet, ellipsis, arrows
-        0x00B7, 0x00D7, 0x2248, 0x2264, 0x2265, 0x20AC, 0x00A3,  # math and currency
+        0x2022, 0x2026, 0x2190, 0x2191, 0x2192, 0x2193, 0x2194,  # bullet, ellipsis, arrows
+        0x2713,  # check mark
+        0x00B7, 0x00D7, 0x2248, 0x2260, 0x2264, 0x2265, 0x221E, 0x20AC, 0x00A3,  # math, currency
+        0x2030, 0x2032, 0x2122,  # per mille, prime, trade mark
     )
 )  # fmt: skip
 _MARKDOWN = re.compile(r"[*_`]+|^#+\s+")  # emphasis markers; '# ' headings
@@ -103,9 +105,6 @@ class FittedText:
     @property
     def clean(self) -> bool:
         return not (self.broken or self.truncated)
-
-    def height(self, line_height: float) -> float:
-        return len(self.lines) * self.size * line_height
 
 
 def fit_text(

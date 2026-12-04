@@ -141,6 +141,13 @@ class TestComplete:
         assert excinfo.value.retryable is retryable
         assert excinfo.value.status_code == status
 
+    def test_groq_schema_validation_failure_is_retryable(self) -> None:
+        body = {"error": {"code": "json_validate_failed", "message": "bad sample"}}
+        handler = lambda r: httpx.Response(400, json=body)  # noqa: E731
+        with pytest.raises(ProviderError, match="HTTP 400") as excinfo:
+            provider(handler).complete(REQUEST)
+        assert excinfo.value.retryable
+
     def test_openrouter_200_with_rate_limit_error_body(self) -> None:
         handler = lambda r: httpx.Response(200, json={"error": {"code": 429, "message": "slow"}})  # noqa: E731
         with pytest.raises(RateLimitedError):

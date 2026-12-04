@@ -9,7 +9,7 @@ Twice a day (08:00 and 18:00 IST) a scheduled job:
 1. researches current GenAI and Agentic AI developments from permitted sources;
 2. picks a topic that differs from recent posts and from the other slot that day;
 3. writes one evidence-grounded LinkedIn draft;
-4. attaches a visual generated from the post's own content (diagram or takeaway card), or a CC0/public-domain photo from Openverse (D-015);
+4. attaches a visual generated from the post's own content (one of ten designed formats, quality-checked; D-020), or a CC0/public-domain photo from Openverse (D-015);
 5. validates the draft;
 6. saves it for review.
 
@@ -53,7 +53,7 @@ A human reviews, edits and approves each draft in a Streamlit dashboard. Publish
 | LLM | `app/llm/` | provider-independent gateway ✅ (Groq primary, OpenRouter `:free` fallback), budgets ✅, usage ledger ✅, model health check ✅ (D-008, D-016) |
 | Research | `app/research/` | topic providers ✅ (GitHub, Hugging Face, arXiv, RSS), creator research ✅ (Bluesky, dev.to: 20 creators, top 10 posts in 48h), engagement-v1 scoring ✅, research ranking ✅, full-text-search retrieval ✅ (D-009, D-012, D-017) |
 | Agents | `app/agents/` | creator discovery, research ingestion, engagement intelligence, content intelligence, content generation |
-| Images | `app/images/` | LLM-planned diagrams rendered from measured SVG to PNG ✅ (primary), Openverse CC0/PDM search ✅, validation ✅, deterministic fallback card ✅ (D-011, D-015, D-019) |
+| Images | `app/images/` | LLM design spec → deterministic SVG in ten formats and three canvases (portrait default) → quality gate with correction → 2× PNG ✅ (primary), Openverse CC0/PDM search ✅, validation ✅, deterministic fallback ✅ (D-011, D-015, D-019, D-020) |
 | Orchestration | `app/graph/` | typed state ✅, 13 nodes over 12 service contracts ✅, bounded routing ✅, Postgres checkpoints in a private schema ✅, slot runner and ledger ✅ (D-007, D-018) |
 | Publishing | `app/publishing/` | LinkedIn OAuth, image upload, post creation, publishing service (D-013) |
 | Services | `app/services/` | approval, content, research and scheduling use-cases called by the UI and the scripts |
@@ -75,7 +75,7 @@ flowchart TD
     G -- too similar --> E
     G -- ok --> H[discover_relevant_image]
     H --> I{validate_image}
-    I -- no valid photo --> J[SVG diagram fallback]
+    I -- no valid visual --> J[deterministic fallback visual]
     I -- ok --> K[save_draft: pending_review]
     J --> K
     K --> L[[await_human_approval: interrupt]]

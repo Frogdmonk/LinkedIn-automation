@@ -1,7 +1,8 @@
 """Image validation before an image is stored or uploaded (plan.md §9, T6.6).
 
-Generated diagrams: well-formed SVG (parsed with defusedxml) at 1200x627 that rasterises
-to a PNG of the same size.
+Generated graphics: the design quality gate (`quality.design_problems`: XML, canvas, safety,
+fonts, overflow, readability, contrast, density), consistent dimensions, and a real PNG
+export at full resolution.
 Photos: licence and landing page present; an SSRF-checked https fetch with a size cap;
 a real JPEG/PNG (checked by decoding the header, not trusting Content-Type alone); minimum
 width; LinkedIn's pixel limit; a landscape-friendly aspect ratio.
@@ -18,9 +19,9 @@ from PIL import Image, UnidentifiedImageError
 from app.core.exceptions import AppError
 from app.core.http import safe_get
 from app.core.security import Resolver, resolve_host
-from app.images.render import render_png
+from app.images.quality import design_problems
+from app.images.render import EXPORT_SCALE, render_png
 from app.schemas.generation import ImageChoice
-from app.schemas.image import GENERATED_HEIGHT, GENERATED_WIDTH
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +31,6 @@ MAX_PIXELS = 36_152_320  # LinkedIn Images API limit
 MIN_ASPECT, MAX_ASPECT = 1.0, 2.6  # width / height; LinkedIn feed favours landscape
 ALLOWED_MIME = frozenset({"image/jpeg", "image/png"})
 ALLOWED_FORMATS = frozenset({"JPEG", "PNG"})
-SVG_ROOT = "{http://www.w3.org/2000/svg}svg"
 
 
 class ImageValidator:
@@ -48,7 +48,7 @@ class ImageValidator:
     def problem(self, image: ImageChoice) -> str | None:
         """Why the image is unusable, or None if it is valid."""
         if image.provider == "generated":
-            return _generated_problem(image.svg_markup or "")
+            return _generated_problem(image)
         url = image.image_url or ""
         if url not in self._photo_verdicts:
             self._photo_verdicts[url] = self._photo_problem(url)
@@ -85,19 +85,21 @@ class ImageValidator:
         return None
 
 
-def _generated_problem(svg_markup: str) -> str | None:
+def _generated_problem(image: ImageChoice) -> str | None:
+    """Design quality gate, canvas consistency, then a real export at full resolution."""
+    svg = image.svg_markup or ""
+    problems = design_problems(svg)
+    if problems:
+        return "; ".join(problems)
+    root = SafeET.fromstring(svg)
+    width, height = int(root.get("width", "0")), int(root.get("height", "0"))
+    if (image.width, image.height) != (width, height):
+        return "image dimensions do not match the SVG canvas"
+    expected = (round(width * EXPORT_SCALE), round(height * EXPORT_SCALE))
     try:
-        root = SafeET.fromstring(svg_markup)
-    except (SafeET.ParseError, ValueError):
-        return "SVG is not well-formed"
-    if root.tag != SVG_ROOT:
-        return "not an SVG document"
-    if (root.get("width"), root.get("height")) != (str(GENERATED_WIDTH), str(GENERATED_HEIGHT)):
-        return "SVG has the wrong dimensions"
-    try:
-        with Image.open(io.BytesIO(render_png(svg_markup))) as img:
-            if img.size != (GENERATED_WIDTH, GENERATED_HEIGHT):
-                return "rendered PNG has the wrong size"
+        with Image.open(io.BytesIO(render_png(svg))) as img:
+            if img.size != expected:
+                return "exported PNG has the wrong size"
     except AppError as exc:
         return str(exc)
     return None

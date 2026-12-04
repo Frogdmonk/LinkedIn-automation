@@ -314,3 +314,54 @@ The external facts behind these decisions were checked against official document
      - Photo verdicts are memoised per URL.
   7. **Fallback.** A deterministic takeaway card (no LLM, no network) means every draft always has a valid image.
 - Consequences: Storing up to N alternative candidates per post in `image_candidates` happens when a post exists, so it moves to the DraftStore (T7.9) and the dashboard's "change image" action (T8.4). Live T6.8 run: every sample topic got a valid visual. The planner chose diagrams over photos each time, and each topic had 28–52 relevant Openverse alternatives.
+
+## D-020 — Visual content engine: design specs, ten formats, portrait default, quality gate
+
+- Date: 2026-12-04
+- Status: Accepted (extends D-019; supersedes its templates, canvas and fallback card, and the "1200 × 627 landscape" line of plan.md §9)
+- Context:
+  - The D-019 engine had three templates on one landscape canvas. They looked like generic slides, and its only check was "well-formed and renders".
+  - The owner asked for an AI-powered visual engine:
+    - ten formats, portrait 1080×1350 by default with square and landscape options;
+    - a design system and readable type at feed size;
+    - a quality gate with controlled correction or regeneration, and a high-resolution PNG;
+    - no schema changes and no LLM-written SVG.
+  - LinkedIn shows a 1080px image at about 555px in the feed (about 0.51×).
+- Decision:
+  1. **Design spec, not SVG.**
+     - The LLM returns a `VisualDesign` (`app/schemas/image.py`): central message, audience, one of ten `VisualFormat`s, a canvas, a theme, header text, and up to 9 nodes and 12 edges.
+     - Icons come from a closed `IconName` set.
+     - All geometry, colours and icons come from code, so the SVG can never contain scripts, images or external references.
+  2. **Design system** (`app/images/design.py`, `icons.py`).
+     - Three canvases: portrait 1080×1350 (default), square 1080×1080, landscape 1200×627.
+     - Three themes: editorial, technical and creative. Every text colour pair meets WCAG AA 4.5:1, enforced by a test.
+     - Type scales never go below the readable minimum: 22px on portrait and square, 24px on landscape (11px displayed).
+     - Icons are 21 hand-authored 24×24 stroke paths.
+     - `SvgBuilder` annotates every text line with its container (`data-box`), its background (`data-bg`), and `data-fit` when a word was broken or text was truncated.
+  3. **Ten layouts** (`app/images/svg_generator.py`): architecture, before/after, three-step, process flow, timeline, concept, statistics, myth vs fact, technical breakdown and editorial.
+     - Each layout adapts to the canvas: architecture uses bands on tall canvases and columns on wide ones; statistics uses a hero, rows, a 2×2 grid, columns or percentage bars.
+     - Text groups share one size, fitted jointly.
+  4. **Quality gate** (`app/images/quality.py`). `design_problems` reads the SVG alone and checks:
+     - well-formed XML and a supported canvas;
+     - no forbidden tags or attributes, and only the bundled font;
+     - every line inside its container and the canvas, with no broken words or truncation;
+     - minimum font size, WCAG contrast and word density.
+
+     `spec_problems` checks the design against the post:
+     - the format's node minimum;
+     - comparison items of at least 3 words;
+     - every number in a statistic present in the post. Numbers are never invented, but "71% → 84%" built from quoted figures is allowed.
+  5. **Controlled correction** (`VisualImageFinder`). The design is trimmed to its format's limits, then each option is tried in turn:
+     1. the design as planned;
+     2. compacted (details and subheadline dropped);
+     3. reframed as portrait, which keeps every word;
+     4. portrait and compacted.
+
+     If none passes, the LLM gets one revision call with the exact problems, and that result is corrected the same way. If it still fails, the deterministic fallback is used (three-step or editorial, no LLM or network). A broken visual is never returned.
+  6. **Export.** The validator renders a real PNG at 2× (2160×2700 for portrait) and checks its size; `render_png` defaults to 2×.
+  7. **Retries.** Groq's HTTP 400 `json_validate_failed` describes one sampled generation, not the request, so it is retryable.
+- Consequences:
+  - **No schema change.** The SVG persists in `images.svg_markup`, and the PNG is re-rendered deterministically at upload time (T9.2). Storing PNG bytes would need a storage bucket or a new column.
+  - **The content package** (caption = hook/body/takeaway, hashtags, CTA) is the existing `PostDraft`, and the graphic is attached to it.
+  - **Carousels are not built.** They need LinkedIn's Documents API (multi-page PDF), which is outside the current publishing scope.
+  - **Live check** (2026-12-04): six drafts through the real planner produced valid graphics in five formats, two canvases and both editorial and technical themes. One draft needed the statistics provenance fix above.

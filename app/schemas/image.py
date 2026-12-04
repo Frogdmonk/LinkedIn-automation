@@ -1,4 +1,9 @@
-"""Image models (plan.md §9, D-011, D-015)."""
+"""Image models (plan.md §9, D-011, D-015, D-020).
+
+`VisualDesign` is the structured JSON design specification between the LLM (content
+interpretation and visual planning) and the deterministic renderer. The LLM never writes
+SVG: it picks a format, canvas, theme and icons from closed sets and supplies short text.
+"""
 
 from enum import StrEnum
 from typing import Literal
@@ -7,58 +12,118 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.generation import ImageChoice
 
-MAX_ITEMS = 6
+MAX_NODES = 9
+MAX_EDGES = 12
 MIN_PHRASES, MAX_PHRASES = 3, 5
-GENERATED_WIDTH, GENERATED_HEIGHT = 1200, 627  # LinkedIn landscape (plan.md §9)
 # A diagram is built from the post itself, so its relevance is high by construction.
 GENERATED_RELEVANCE = 90.0
 
 
-class DiagramTemplate(StrEnum):
-    TAKEAWAY_CARD = "takeaway_card"  # title plus key points
-    PIPELINE = "pipeline"  # ordered stages left to right
-    COMPARISON = "comparison"  # two columns; items are "left | right"
+class VisualFormat(StrEnum):
+    """How each format reads `nodes` (and `edges`):
+    - architecture: boxes grouped into layers by `group`; `edges` connect node indices.
+    - before_after: nodes with group "before" / "after".
+    - three_step: the first three nodes, numbered.
+    - process_flow: 3-6 ordered stages.
+    - timeline: ordered events; `group` holds the date or phase.
+    - concept: node 0 is the central idea, the rest surround it.
+    - statistics: 1-4 nodes whose `value` is a number quoted in the post.
+    - myth_vs_fact: nodes with group "myth" / "fact", paired in order.
+    - technical_breakdown: 3-6 components with icon and detail.
+    - editorial: typography-led; at most one node, used as a pull quote.
+    """
+
+    ARCHITECTURE = "architecture"
+    BEFORE_AFTER = "before_after"
+    THREE_STEP = "three_step"
+    PROCESS_FLOW = "process_flow"
+    TIMELINE = "timeline"
+    CONCEPT = "concept"
+    STATISTICS = "statistics"
+    MYTH_VS_FACT = "myth_vs_fact"
+    TECHNICAL_BREAKDOWN = "technical_breakdown"
+    EDITORIAL = "editorial"
 
 
-class DiagramSpec(BaseModel):
-    """Everything the deterministic SVG renderer needs. No LLM involvement."""
+class CanvasFormat(StrEnum):
+    PORTRAIT = "portrait"  # 1080x1350, the default: most feed space
+    SQUARE = "square"  # 1080x1080
+    LANDSCAPE = "landscape"  # 1200x627
+
+
+class DesignTheme(StrEnum):
+    EDITORIAL = "editorial"  # warm paper, ink, burnt-orange accent
+    TECHNICAL = "technical"  # dark navy, blue accent
+    CREATIVE = "creative"  # light lavender-grey, violet accent
+
+
+class IconName(StrEnum):
+    DATABASE = "database"
+    SERVER = "server"
+    AGENT = "agent"
+    DOCUMENT = "document"
+    SEARCH = "search"
+    GEAR = "gear"
+    CODE = "code"
+    CLOUD = "cloud"
+    LOCK = "lock"
+    CHART = "chart"
+    LIGHTNING = "lightning"
+    CHECK = "check"
+    CROSS = "cross"
+    LAYERS = "layers"
+    LINK = "link"
+    MESSAGE = "message"
+    TARGET = "target"
+    CLOCK = "clock"
+    NETWORK = "network"
+    WARNING = "warning"
+    CHIP = "chip"
+
+
+class VisualNode(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    label: str
+    detail: str | None
+    icon: IconName | None
+    group: str | None
+    value: str | None
+
+
+class VisualEdge(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source: int = Field(ge=0)
+    target: int = Field(ge=0)
+
+
+class VisualDesign(BaseModel):
+    """The renderer's complete input. Strings carry no length limits in the schema
+    (providers' strict modes differ on `maxLength`); the renderer fits any length."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    template: DiagramTemplate
-    title: str = Field(min_length=1)
-    items: list[str] = Field(min_length=1, max_length=MAX_ITEMS)
-    left_label: str | None = None
-    right_label: str | None = None
-    footer: str | None = None
+    central_message: str  # one sentence: what the reader should take away
+    audience: str  # who the graphic speaks to; drives tone and depth
+    format: VisualFormat
+    canvas: CanvasFormat
+    theme: DesignTheme
+    eyebrow: str | None
+    headline: str
+    subheadline: str | None
+    nodes: list[VisualNode] = Field(max_length=MAX_NODES)
+    edges: list[VisualEdge] = Field(max_length=MAX_EDGES)
 
 
 class VisualPlan(BaseModel):
-    """LLM output (T6.4): a diagram spec plus photo-search phrases.
-
-    Strings carry no length constraints in the schema, because provider strict modes
-    differ on `maxLength`. The renderer fits any length without clipping instead.
-    """
+    """LLM output (T6.4): a design spec plus photo-search intent."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    template: DiagramTemplate
-    title: str
-    items: list[str] = Field(min_length=2, max_length=MAX_ITEMS)
-    left_label: str | None
-    right_label: str | None
+    design: VisualDesign
     prefer_photo: bool
     search_phrases: list[str] = Field(min_length=MIN_PHRASES, max_length=MAX_PHRASES)
-
-    def to_spec(self, footer: str | None) -> DiagramSpec:
-        return DiagramSpec(
-            template=self.template,
-            title=self.title,
-            items=self.items,
-            left_label=self.left_label,
-            right_label=self.right_label,
-            footer=footer,
-        )
 
 
 class PhotoCandidate(BaseModel):

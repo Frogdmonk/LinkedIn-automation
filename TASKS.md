@@ -44,7 +44,7 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 - **Phase 3 complete** (gate passed). The LLM gateway works, with Groq as primary and OpenRouter as fallback, both verified live.
 - **Phase 4 complete** (gate passed). Research, creator research (D-017), retention and content patterns are all live.
 - **Phase 5 complete** (gate passed). The LangGraph workflow, checkpoints, slot claiming and the ledger work and are tested.
-- **Phase 6 complete** (gate passed). The image engine works: planned diagrams, Openverse photos, validation and a fallback card.
+- **Phase 6 complete** (gate passed). The image engine works, upgraded to the D-020 visual content engine: ten formats, portrait default, quality gate with correction, Openverse photos and a deterministic fallback.
 - Next: Phase 7, generation, which produces the first live end-to-end draft.
 - Credentials: Supabase, Groq and OpenRouter are all configured and verified live.
 
@@ -336,7 +336,7 @@ Verify every external capability against official documentation. Don't invent AP
 - [x] **T6.5 — SVG diagram generator** (`app/images/svg_generator.py`) · deps: T1.8 (D-SVG-RASTER)
   - Deterministic templates: agent workflow, RAG pipeline, vector search, LLM request lifecycle, multi-agent orchestration, deployment architecture. 1200 × 627 px, text measurement to prevent clipping, mobile-legible type, and a PNG export for LinkedIn.
   - Tests: snapshot tests per template, plus a long-label overflow test.
-  - 2026-12-04: `app/images/svg_generator.py`, `text.py` and `render.py`: card, pipeline and comparison at 1200x627 with bundled IBM Plex fonts (OFL, D-019) and measured text fitting (no clipping; smaller sizes preferred to broken words). resvg renders the PNG. Renders were inspected visually; that inspection found and fixed broken words, comparison row overflow and lost hashtags and hyphens.
+  - 2026-12-04: `app/images/svg_generator.py`, `text.py` and `render.py`: card, pipeline and comparison at 1200x627 with bundled IBM Plex fonts (OFL, D-019) and measured text fitting (no clipping; smaller sizes preferred to broken words). resvg renders the PNG. Renders were inspected visually; that inspection found and fixed broken words, comparison row overflow and lost hashtags and hyphens. Superseded by T6.9 (D-020).
 - [x] **T6.6 — Image validator** (`app/images/image_validator.py`) · deps: T2.4
   - HTTP status, MIME type, dimensions, file size, aspect ratio and attribution present, using a SSRF-safe fetch limited to provider CDN hosts.
   - Tests: broken URL, wrong MIME type, too small, missing attribution.
@@ -347,6 +347,18 @@ Verify every external capability against official documentation. Don't invent AP
 - [x] **T6.8 — Topic test set** · deps: T6.7
   - Evaluate image selection for RAG, agents, LLM inference and MCP topics (plan §9 examples). Record the results.
   - 2026-12-04: Live run on RAG, agents, inference and MCP: all four got valid diagrams, and each had relevant Openverse alternatives. The deterministic fallback card is valid.
+
+- [x] **T6.9 — Visual content engine upgrade** (D-020) · deps: T6.4–T6.6
+  - Owner request (2026-12-04):
+    - ten visual formats; portrait 1080×1350 by default, plus square and landscape;
+    - a design system with themes, typography and icons;
+    - a quality gate with controlled correction or regeneration;
+    - a high-resolution PNG;
+    - no schema change and no LLM-written SVG.
+  - 2026-12-04: `VisualDesign` spec; `design.py` (canvases, themes, `SvgBuilder`); `icons.py`; ten layouts in `svg_generator.py`; `quality.py` (`design_problems`, `spec_problems`, corrections); `VisualImageFinder` correction ladder plus one LLM revision; `DeterministicVisualFallback`; PNG export at 2×.
+  - Tests: every format × canvas, overlong content always flagged, every gate rule, the correction ladder, revision budget, icons, theme contrast, and the export size.
+  - Live: six drafts gave valid graphics (713 tests, 100% coverage).
+  - Not done (documented in D-020): carousels, which need the LinkedIn Documents API; PNG storage, where the SVG is stored and the PNG re-rendered at upload.
 
 **Phase 6 gate:** every sample topic gets a generated visual (primary, D-015), plus Openverse candidates where available, and no broken URL is stored as valid.
 

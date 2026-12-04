@@ -23,6 +23,9 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 # ~300 for a tiny reply), so this is added on top of the caller's visible-output budget.
 DEFAULT_REASONING_ALLOWANCE_TOKENS = 1_024
 _RETRYABLE_STATUS = frozenset({408, 409, 500, 502, 503, 504})
+# Groq returns 400 `json_validate_failed` when a sampled output misses the strict schema.
+# That is a property of one generation, not of the request, so retrying can succeed.
+_RETRYABLE_ERROR_CODES = frozenset({"json_validate_failed"})
 _MAX_ERROR_TEXT = 200
 
 
@@ -130,7 +133,8 @@ class OpenAICompatibleProvider:
             message = str(error.get("message", "")) if isinstance(error, dict) else ""
             raise ProviderError(
                 f"{self.name} HTTP {status}: {message[:_MAX_ERROR_TEXT]}",
-                retryable=status in _RETRYABLE_STATUS,
+                retryable=status in _RETRYABLE_STATUS
+                or (isinstance(error, dict) and error.get("code") in _RETRYABLE_ERROR_CODES),
                 status_code=status,
             )
         try:

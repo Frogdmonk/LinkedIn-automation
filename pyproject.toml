@@ -68,6 +68,8 @@ known-first-party = ["app"]
 [tool.ruff.lint.per-file-ignores]
 # Assertions are how pytest expresses checks.
 "tests/**" = ["S101"]
+# SVG path data is a single unbreakable token per icon; wrapping it would hurt readability.
+"app/images/icons.py" = ["E501"]
 
 # --------------------------------------------------------------------------- mypy
 [tool.mypy]
