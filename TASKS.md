@@ -42,7 +42,8 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 - Phase 1 is complete: decisions D-004 to D-013 and `docs/ARCHITECTURE.md`.
 - **Phase 2 complete** (gate passed). The schema is live on Supabase, with repositories for research, creators and usage.
 - **Phase 3 complete** (gate passed). The LLM gateway works, with Groq as primary and OpenRouter as fallback, both verified live.
-- Phase 4 in progress. Research ingestion is live: topic discovery plus creator research (20 creators, top 10 posts from the last 48h, D-017). Next: T4.10 content intelligence and T4.13 retention, then Phase 5.
+- **Phase 4 complete** (gate passed). Research, creator research (D-017), retention and content patterns are all live.
+- Phase 5 in progress: the LangGraph workflow.
 - Credentials: Supabase, Groq and OpenRouter are all configured and verified live.
 
 ---
@@ -271,8 +272,9 @@ Verify every external capability against official documentation. Don't invent AP
 - [x] **T4.9 — (Conditional) pgvector retrieval** · deps: T4.8, T1.2, T7.10
   - Only if the evaluation shows a measurable gain over full-text search. Embedding cache keyed by content hash. Otherwise close this task as "not needed" with the evidence in DECISIONS.md.
   - 2026-12-04: Not needed: Postgres full-text search covers retrieval (D-009). Revisit only if the T7.10 evaluation shows a gap.
-- [ ] **T4.10 — Content intelligence agent** (`app/agents/content_intelligence.py`) · deps: T4.6, T3.4
+- [x] **T4.10 — Content intelligence agent** (`app/agents/content_intelligence.py`) · deps: T4.6, T3.4
   - Hook, structure, format and CTA analysis across many posts. A pattern requires a minimum number of observations; never infer a rule from one post. Writes `content_patterns` with evidence count, confidence, supporting IDs and last-observed date.
+  - 2026-12-04: the LLM labels each retained top post with a closed taxonomy: hook style, structure, up to 4 devices and CTA style (`app/schemas/content.py`). Labels describe how a post is written, never what it says, so no creator wording enters the pattern store. They are cached per post in `research_posts.content_features` (migration 0005) and validated, with automatic reclassification if the taxonomy changes. Patterns are aggregated by code (`app/research/patterns.py`): at least 2 supporting posts, confidence = share of engagement mass, most common topic, plus hook+structure combinations, all with our own descriptions. `PatternRepository.replace_patterns` keeps the table equal to the current evidence. `run_research.py --part patterns`. Live: 10 posts classified, 11 patterns.
 - [x] **T4.11 — Research service and CLI** (`app/services/research_service.py`, `scripts/run_research.py`) · deps: T4.2–T4.10
   - 2026-12-04: `run_topic_discovery` and `run_creator_research` (provider and platform failures isolated). `scripts/run_research.py --part all|topics|creators`. Clean live run: topics 127 fetched, 93 relevant, 60 stored; creators 323 candidates, 20 selected, top 10 stored, LLM classification on, 0 errors.
 - [x] **T4.12 — Development fixtures** (`tests/fixtures/`) · deps: T4.2
@@ -281,10 +283,11 @@ Verify every external capability against official documentation. Don't invent AP
 
 **Phase 4 gate:** importing fixture CSV and JSON gives deterministic dedup and scores; GitHub, Hugging Face and arXiv ingestion works live (or is mocked plus run manually once); the research CLI runs end to end.
 
-- [ ] **T4.13 — Retention for platform posts** · deps: T4.11
+- [x] **T4.13 — Retention for platform posts** · deps: T4.11
   - Purge `public_api` posts older than a configurable age (default 30 days) and creators absent from recent runs. This keeps the database under the 500 MB cap and honours upstream deletions (Bluesky developer guidelines). It runs with research.
+  - 2026-12-04: `apply_retention`, run after creator research: deletes posts whose metrics have not been refreshed, and auto-discovered creators not re-selected, within `research_retention_days` (30). Verified live.
 
-**Gate status (2026-12-04):** ingestion live, CLI end to end, 451 tests and 100% coverage. Open before the gate passes: T4.10 (content intelligence, i.e. pattern extraction) and T4.13 (retention). CSV/JSON import (in T4.2) moves to T8.5.
+✅ **Phase 4 gate passed 2026-12-04.** Ingestion is live and the CLI runs end to end (topics, creators, retention, patterns). 470 tests, 100% coverage. The plan's fixture CSV/JSON import is replaced by live sources (D-017); optional CSV/JSON import moves to T8.5.
 
 ---
 

@@ -5,6 +5,7 @@ Usage:
     uv run python scripts/run_research.py                  # both parts
     uv run python scripts/run_research.py --part topics
     uv run python scripts/run_research.py --part creators
+    uv run python scripts/run_research.py --part patterns   # content intelligence (T4.10)
 Exit code 1 if any requested part fails entirely.
 """
 
@@ -15,12 +16,14 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 
+from app.agents.content_intelligence import ContentFeatureExtractor
 from app.core.config import Feature, Settings, load_settings
 from app.core.exceptions import AppError
 from app.core.http import create_http_client
 from app.core.logging import configure_logging, execution_context
 from app.database.client import create_supabase_client
 from app.database.repositories.creators import CreatorRepository
+from app.database.repositories.patterns import PatternRepository
 from app.database.repositories.research import ResearchRepository
 from app.database.repositories.usage import UsageRepository
 from app.llm.gateway import build_gateway
@@ -33,6 +36,7 @@ from app.research.providers.arxiv import ArxivProvider
 from app.research.providers.github import GitHubProvider
 from app.research.providers.huggingface import HuggingFaceProvider
 from app.research.providers.rss import RssProvider
+from app.services.content_intelligence_service import run_content_intelligence
 from app.services.creator_research_service import run_creator_research
 from app.services.research_service import apply_retention, run_topic_discovery
 
@@ -129,6 +133,33 @@ def _creators(
     return True
 
 
+def _patterns(
+    settings: Settings,
+    research: ResearchRepository,
+    patterns: PatternRepository,
+    usage: UsageRepository,
+) -> bool:
+    since = datetime.now(UTC) - timedelta(days=settings.research_retention_days)
+    with create_http_client(settings.llm_timeout_seconds) as llm_http:
+        gateway = build_gateway(settings, llm_http, usage)
+        extractor = ContentFeatureExtractor(gateway) if gateway is not None else None
+        try:
+            report = run_content_intelligence(research, patterns, extractor, since=since)
+        except AppError as exc:
+            log.error("Content intelligence failed: %s", exc)
+            return False
+    log.info(
+        "Content intelligence complete",
+        extra={
+            "newly_classified": report.newly_classified,
+            "classified_total": report.classified_total,
+            "patterns": report.patterns,
+            "extraction": report.extraction,
+        },
+    )
+    return True
+
+
 def _retention(
     settings: Settings, research: ResearchRepository, creators: CreatorRepository
 ) -> bool:
@@ -148,7 +179,7 @@ def _retention(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--part", choices=("all", "topics", "creators"), default="all")
+    parser.add_argument("--part", choices=("all", "topics", "creators", "patterns"), default="all")
     args = parser.parse_args(argv)
     try:
         settings = load_settings()
@@ -184,6 +215,10 @@ def main(argv: list[str] | None = None) -> int:
             )
         if args.part in ("all", "creators"):
             results.append(_retention(settings, research, CreatorRepository(client)))
+        if args.part in ("all", "patterns"):
+            results.append(
+                _patterns(settings, research, PatternRepository(client), UsageRepository(client))
+            )
     return 0 if all(results) else 1
 
 

@@ -174,6 +174,19 @@ class ResearchPostIn(BaseModel):
         return self
 
 
+class AnalysisPost(BaseModel):
+    """A stored platform post as read for content analysis (T4.10)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: UUID
+    content: str
+    topic: str | None
+    engagement_score: float | None
+    post_date: datetime | None
+    content_features: dict[str, JsonValue] | None
+
+
 class ResearchPostHit(BaseModel):
     """A research post returned by retrieval (only the columns generation needs)."""
 

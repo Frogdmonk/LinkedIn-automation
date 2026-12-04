@@ -10,12 +10,19 @@ from supabase import Client
 
 from app.core.hashing import canonicalize_url, content_hash, normalized_text_hash
 from app.database.repositories.base import MAX_PAGE_SIZE, execute
-from app.schemas.research import ResearchPostHit, ResearchPostIn, ResearchSourceIn
+from app.schemas.research import (
+    AnalysisPost,
+    ResearchPostHit,
+    ResearchPostIn,
+    ResearchSourceIn,
+)
 
 INSERT_BATCH_SIZE = 200
 # Columns that are unique in research_posts; a row repeating any of them is a duplicate.
 _UNIQUE_POST_KEYS = ("platform_post_id", "canonical_url", "content_hash", "normalized_hash")
 _HIT_COLUMNS = "id,content,topic,source_url,post_date,engagement_score,quality_score"
+_ANALYSIS_COLUMNS = "id,content,topic,engagement_score,post_date,content_features"
+MAX_ANALYSIS_POSTS = 500
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +107,31 @@ class ResearchRepository:
             response = execute(self._client.rpc("upsert_platform_posts", {"p_rows": list(batch)}))
             affected += int(response.data)
         return affected
+
+    def posts_for_analysis(
+        self, since: datetime, *, include_samples: bool = False
+    ) -> list[AnalysisPost]:
+        """Public-API posts from `since` onwards, best engagement first, bounded. Sample
+        fixtures are excluded unless requested, so they never shape real patterns."""
+        request = (
+            self._client.table("research_posts")
+            .select(_ANALYSIS_COLUMNS)
+            .eq("access_method", "public_api")
+            .gte("post_date", since.isoformat())
+        )
+        if not include_samples:
+            request = request.eq("is_sample", False)
+        response = execute(
+            request.order("engagement_score", desc=True, nullsfirst=False).limit(MAX_ANALYSIS_POSTS)
+        )
+        return [AnalysisPost.model_validate(row) for row in response.data]
+
+    def save_content_features(self, post_id: UUID, features: dict[str, Any]) -> None:
+        execute(
+            self._client.table("research_posts")
+            .update({"content_features": features})
+            .eq("id", str(post_id))
+        )
 
     def purge_platform_posts(self, older_than: datetime) -> int:
         """Delete public-API posts whose metrics were last refreshed before `older_than`.

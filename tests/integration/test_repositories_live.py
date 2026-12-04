@@ -219,3 +219,69 @@ def test_retention_purges_only_stale_public_api_rows(
     )
     assert remaining == [{"platform_post_id": f"at://retention/{RUN}/fresh"}]
     assert Creators(client).purge_stale_creators(datetime(2000, 1, 1, tzinfo=UTC)) == 0
+
+
+def test_content_features_cache_round_trip(research: ResearchRepository) -> None:
+    research.upsert_platform_posts(
+        [
+            ResearchPostIn(
+                content=f"Feature cache check [{RUN}]",
+                platform=Platform.DEVTO,
+                platform_post_id=f"devto:features-{RUN}",
+                access_method=PostAccessMethod.PUBLIC_API,
+                provenance_status=ProvenanceStatus.PUBLIC_API,
+                post_date=datetime.now(UTC),
+                reactions=12,
+                metrics_observed_at=datetime.now(UTC),
+                is_sample=True,
+            )
+        ]
+    )
+    since = datetime.now(UTC) - timedelta(hours=1)
+    assert all(f"[{RUN}]" not in p.content for p in research.posts_for_analysis(since))
+    (post,) = [
+        p
+        for p in research.posts_for_analysis(since, include_samples=True)
+        if f"[{RUN}]" in p.content
+    ]
+    assert post.content_features is None
+    features = {
+        "hook_style": "question",
+        "structure": "listicle",
+        "devices": [],
+        "cta_style": "none",
+    }
+    research.save_content_features(post.id, features)
+    (reloaded,) = [
+        p for p in research.posts_for_analysis(since, include_samples=True) if p.id == post.id
+    ]
+    assert reloaded.content_features == features
+
+
+def test_pattern_replace_and_list_preserving_real_patterns(client: Client) -> None:
+    from app.database.repositories.patterns import PatternRepository
+    from app.schemas.content import ContentPatternIn
+
+    repo = PatternRepository(client)
+    snapshot = repo.list_patterns(limit=100)
+    test_pattern = ContentPatternIn(
+        pattern_name=f"test:{RUN}",
+        description="integration test pattern",
+        topic="agentic_ai",
+        evidence_count=2,
+        supporting_source_ids=[],
+        confidence_score=0.99,
+        last_observed_at=datetime.now(UTC),
+    )
+    try:
+        assert repo.replace_patterns([test_pattern]) == 1
+        listed = repo.list_patterns(limit=100)
+        assert [p.pattern_name for p in listed] == [f"test:{RUN}"]  # everything else replaced
+        assert repo.list_patterns(topic="rag_vector_db") == []
+        assert repo.replace_patterns([]) == 0
+        assert repo.list_patterns() == []
+    finally:
+        repo.replace_patterns(
+            [ContentPatternIn.model_validate(p.model_dump(exclude={"id"})) for p in snapshot]
+        )
+    assert len(repo.list_patterns(limit=100)) == len(snapshot)
