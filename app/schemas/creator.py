@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.hashing import canonicalize_url
+from app.schemas.research import Platform
 
 MAX_SCORE = 100
 
@@ -29,6 +30,7 @@ class CreatorAccessStatus(StrEnum):
     USER_PROVIDED = "user_provided"
     AUTHORIZED = "authorized"
     UNAVAILABLE = "unavailable"
+    PUBLIC_API = "public_api"
 
 
 class CreatorIn(BaseModel):
@@ -38,7 +40,9 @@ class CreatorIn(BaseModel):
 
     display_name: str = Field(min_length=1)
     profile_url: str
+    platform: Platform
     categories: frozenset[CreatorCategory] = Field(min_length=1)
+    platform_handle: str | None = None
     discovery_source: str = Field(min_length=1)
     relevance_score: float | None = Field(default=None, ge=0, le=MAX_SCORE)
     access_status: CreatorAccessStatus = CreatorAccessStatus.UNVERIFIED

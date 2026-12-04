@@ -36,7 +36,7 @@ A human reviews, edits and approves each draft in a Streamlit dashboard. Publish
           └────────────────────────────────────────────────┘
                  │ outbound HTTPS only, allowlisted hosts (SSRF guard ✅)
                  ▼
-  Groq · OpenRouter · Openverse · GitHub · Hugging Face · arXiv · RSS feeds · LinkedIn
+  Groq · OpenRouter · Openverse · GitHub · Hugging Face · arXiv · RSS · Bluesky · dev.to · LinkedIn (publish only)
 ```
 
 - The dashboard and the scheduled jobs are independent. If the dashboard is asleep (Community Cloud sleeps apps after 12 hours without traffic), generation still runs.
@@ -51,7 +51,7 @@ A human reviews, edits and approves each draft in a Streamlit dashboard. Publish
 | Schemas | `app/schemas/` | Pydantic domain models and enums, post lifecycle ✅ |
 | Data access | `app/database/` | pooler-safe connection ✅, checksummed migrations ✅, initial schema ✅, repositories, RPC definitions |
 | LLM | `app/llm/` | provider-independent gateway ✅ (Groq primary, OpenRouter `:free` fallback), budgets ✅, usage ledger ✅, model health check ✅ (D-008, D-016) |
-| Research | `app/research/` | ingestion providers, normalisation, dedup, ranking, full-text-search retrieval (D-009, D-012) |
+| Research | `app/research/` | topic providers ✅ (GitHub, Hugging Face, arXiv, RSS), creator research ✅ (Bluesky, dev.to: 20 creators, top 10 posts in 48h), engagement-v1 scoring ✅, research ranking ✅, full-text-search retrieval ✅ (D-009, D-012, D-017) |
 | Agents | `app/agents/` | creator discovery, research ingestion, engagement intelligence, content intelligence, content generation |
 | Images | `app/images/` | generated SVG → PNG visuals (primary), Openverse CC0/PDM search, relevance scoring, validation (D-011, D-015) |
 | Orchestration | `app/graph/` | typed LangGraph state, nodes, routing, compiled workflow (D-007) |

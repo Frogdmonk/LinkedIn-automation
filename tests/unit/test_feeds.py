@@ -77,3 +77,8 @@ def test_atom_entry_without_any_link_is_skipped_and_empty_date_is_none() -> None
     (entry,) = parse_feed(feed)
     assert entry.title == "kept"
     assert entry.published is None
+
+
+def test_rss_item_without_date_has_none() -> None:
+    feed = b"<rss><channel><item><title>t</title><link>https://x.example/a</link></item></channel></rss>"
+    assert parse_feed(feed)[0].published is None

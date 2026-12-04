@@ -88,6 +88,18 @@ class ResearchRepository:
             inserted += int(response.data)
         return InsertResult(submitted=len(posts), inserted=inserted)
 
+    def upsert_platform_posts(self, posts: Sequence[ResearchPostIn]) -> int:
+        """Insert platform posts or refresh their metrics, keyed on `platform_post_id`
+        (migration 0004). Returns the number of rows inserted or updated."""
+        if any(p.platform_post_id is None for p in posts):
+            raise ValueError("platform posts require platform_post_id")
+        rows = [post_row(p) for p in posts]
+        affected = 0
+        for batch in _batches(rows, INSERT_BATCH_SIZE):
+            response = execute(self._client.rpc("upsert_platform_posts", {"p_rows": list(batch)}))
+            affected += int(response.data)
+        return affected
+
     def search_posts(
         self, query: str, *, limit: int = 20, include_samples: bool = False
     ) -> list[ResearchPostHit]:

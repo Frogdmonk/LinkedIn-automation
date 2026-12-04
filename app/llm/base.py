@@ -6,6 +6,7 @@ from typing import Any, Literal, Protocol
 from app.schemas.llm import LLMProvider
 
 type Role = Literal["system", "user", "assistant"]
+type ReasoningEffort = Literal["low", "medium", "high"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +25,9 @@ class CompletionRequest:
     temperature: float
     json_schema: dict[str, Any] | None = None
     schema_name: str = "response"
+    # Reasoning models spend hidden tokens before answering; "low" suits simple
+    # classification. None leaves the provider default.
+    reasoning_effort: ReasoningEffort | None = None
 
 
 @dataclass(frozen=True, slots=True)

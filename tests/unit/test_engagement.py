@@ -90,7 +90,7 @@ class TestScoring:
         candidates = [post("big", "big", 1000, 100, 50), post("small", "small", 200, 30, 20)]
         scores = by_key(score_posts(candidates, {}))
         assert (scores["big"].score or 0) > (scores["small"].score or 0)
-        assert "normalisation=absolute-log" in scores["big"].method
+        assert "normalisation=window-median" in scores["big"].method
 
     def test_missing_metric_renormalises_weights(self) -> None:
         candidates = [
@@ -158,3 +158,17 @@ class TestTopPosts:
     def test_ties_broken_by_velocity(self) -> None:
         scores = [EngagementScore("slow", 0.5, 1.0, "m"), EngagementScore("fast", 0.5, 9.0, "m")]
         assert top_posts(scores, 1)[0].post_key == "fast"
+
+
+def test_creators_without_history_are_not_favoured_over_those_with_it() -> None:
+    """Regression: raw log counts must not be ranked against lifts in one window."""
+    baselines = creator_baselines(
+        [post(f"h{i}", "veteran", reactions=10, comments=1, reposts=1) for i in range(3)]
+    )
+    candidates = [
+        post("veteran-breakout", "veteran", reactions=200, comments=5, reposts=5),
+        post("newcomer-average", "newcomer", reactions=60, comments=5, reposts=5),
+        post("veteran-normal", "veteran", reactions=30, comments=1, reposts=1),
+    ]
+    scores = by_key(score_posts(candidates, baselines))
+    assert (scores["veteran-breakout"].score or 0) > (scores["newcomer-average"].score or 0)

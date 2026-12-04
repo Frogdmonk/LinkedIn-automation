@@ -19,8 +19,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from uuid import UUID
 
+import httpx
 from pydantic import BaseModel
 
+from app.core.config import Settings
 from app.core.exceptions import (
     BudgetExhaustedError,
     InvalidOutputError,
@@ -35,11 +37,13 @@ from app.llm.base import (
     CompletionRequest,
     CompletionResult,
     RateLimitSnapshot,
+    ReasoningEffort,
     estimate_tokens,
 )
+from app.llm.providers import build_providers
 from app.llm.structured import parse_structured, strict_json_schema
-from app.llm.usage_tracker import UsageTracker
-from app.schemas.llm import LLMUsageRecord, RequestStatus
+from app.llm.usage_tracker import UsageLedger, UsageTracker
+from app.schemas.llm import LLMProvider, LLMUsageRecord, RequestStatus
 
 log = logging.getLogger(__name__)
 
@@ -114,6 +118,7 @@ class LLMGateway:
         max_output_tokens: int,
         temperature: float = 0.2,
         essential: bool = True,
+        reasoning_effort: ReasoningEffort | None = None,
     ) -> T:
         request = CompletionRequest(
             task_name=task_name,
@@ -122,6 +127,7 @@ class LLMGateway:
             temperature=temperature,
             json_schema=strict_json_schema(schema),
             schema_name=schema.__name__,
+            reasoning_effort=reasoning_effort,
         )
         return self._run(
             request, essential=essential, validate=lambda content: parse_structured(content, schema)
@@ -271,3 +277,20 @@ def _require_text(content: str) -> str:
     if not text:
         raise InvalidOutputError("empty response")
     return text
+
+
+def build_gateway(
+    settings: Settings, http: httpx.Client, ledger: UsageLedger, *, execution_id: UUID | None = None
+) -> LLMGateway | None:
+    """Assemble the gateway from settings, or return None if no provider is configured."""
+    providers = build_providers(settings, http)
+    if not providers:
+        return None
+    tracker = UsageTracker(
+        ledger,
+        {
+            LLMProvider.GROQ: settings.groq_daily_request_limit,
+            LLMProvider.OPENROUTER: settings.openrouter_daily_request_limit,
+        },
+    )
+    return LLMGateway(providers, tracker, execution_id=execution_id)

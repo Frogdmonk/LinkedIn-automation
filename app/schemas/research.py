@@ -61,6 +61,15 @@ class RetrievalStatus(StrEnum):
     FAILED = "failed"
 
 
+class Platform(StrEnum):
+    """Where a creator publishes (migration 0004, D-017)."""
+
+    BLUESKY = "bluesky"
+    DEVTO = "devto"
+    LINKEDIN = "linkedin"
+    OTHER = "other"
+
+
 class PostAccessMethod(StrEnum):
     """How a creator post reached us. Never scraping (plan.md §2.2)."""
 
@@ -69,6 +78,7 @@ class PostAccessMethod(StrEnum):
     MANUAL_URL = "manual_url"
     USER_TEXT = "user_text"
     AUTHORIZED_API = "authorized_api"
+    PUBLIC_API = "public_api"  # official, documented public API (D-017)
 
 
 class ProvenanceStatus(StrEnum):
@@ -76,6 +86,7 @@ class ProvenanceStatus(StrEnum):
     AUTHORIZED = "authorized"
     PUBLIC_LICENSE = "public_license"
     UNKNOWN = "unknown"
+    PUBLIC_API = "public_api"
 
 
 class ResearchTopic(StrEnum):
@@ -143,6 +154,9 @@ class ResearchPostIn(BaseModel):
     views: NonNegativeInt | None = None
     follower_count: NonNegativeInt | None = None
     topic: str | None = None
+    platform: Platform | None = None
+    engagement_score: float | None = Field(default=None, ge=0, le=1)
+    engagement_method: str | None = None
     is_sample: bool = False
 
     @field_validator("source_url")
@@ -155,6 +169,8 @@ class ResearchPostIn(BaseModel):
         metrics = (self.reactions, self.comments, self.reposts, self.views)
         if any(m is not None for m in metrics) and self.metrics_observed_at is None:
             raise ValueError("engagement metrics require metrics_observed_at")
+        if self.engagement_score is not None and not self.engagement_method:
+            raise ValueError("engagement_score requires engagement_method")
         return self
 
 

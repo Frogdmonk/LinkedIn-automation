@@ -42,7 +42,7 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 - Phase 1 is complete: decisions D-004 to D-013 and `docs/ARCHITECTURE.md`.
 - **Phase 2 complete** (gate passed). The schema is live on Supabase, with repositories for research, creators and usage.
 - **Phase 3 complete** (gate passed). The LLM gateway works, with Groq as primary and OpenRouter as fallback, both verified live.
-- Next: Phase 4, the research engine.
+- Phase 4 in progress. Research ingestion is live: topic discovery plus creator research (20 creators, top 10 posts from the last 48h, D-017). Next: T4.10 content intelligence and T4.13 retention, then Phase 5.
 - Credentials: Supabase, Groq and OpenRouter are all configured and verified live.
 
 ---
@@ -239,36 +239,52 @@ Verify every external capability against official documentation. Don't invent AP
 
 ## Phase 4 — Research engine
 
-- [ ] **T4.1 — Ingestion interface** (`app/research/ingestion.py`) · deps: T2.5, T2.10
+- [x] **T4.1 — Ingestion interface** (`app/research/ingestion.py`) · deps: T2.5, T2.10
   - One provider protocol: `fetch() -> Iterable[RawRecord]` with provenance. Every record carries source URL, collection method, timestamp, owner, permission status, freshness, metrics and retrieval status (plan §2.2).
-- [ ] **T4.2 — Ingestion providers** · deps: T4.1, T1.7
+  - 2026-12-04: `FetchContext` (http, now, since, limit, injectable resolver) plus the `ResearchProvider` protocol. Creator platforms have a parallel `CreatorPlatform` protocol (`app/research/creators/base.py`).
+- [/] **T4.2 — Ingestion providers** · deps: T4.1, T1.7
   - CSV import, JSON import, manual URL submission (stores the URL as *discovered, not authorised*, with no fetching of LinkedIn content), user-pasted text, GitHub repositories and releases, Hugging Face models and datasets, arXiv papers, and allowlisted RSS feeds.
   - Each provider: SSRF-safe fetch, timeouts, rate limiting, and a retrieval fingerprint to skip unchanged sources.
-- [ ] **T4.3 — Validation and normalisation** (`app/research/normalization.py`) · deps: T4.1, T2.7
-- [ ] **T4.4 — Deduplication** (`app/research/deduplication.py`) · deps: T2.7
+  - 2026-12-04: Live and working: GitHub, Hugging Face, arXiv and RSS (6 feeds) through `safe_get` (SSRF checks on every redirect, size cap, `defusedxml` for untrusted XML). Creator posts come from Bluesky and dev.to (D-017). **Remaining:** CSV/JSON import, manual URL submission and user-pasted text, built with the dashboard import UI in T8.5, their first consumer.
+- [x] **T4.3 — Validation and normalisation** (`app/research/normalization.py`) · deps: T4.1, T2.7
+  - 2026-12-04: Done through the Pydantic schemas (validated URLs, aware datetimes, null metrics stay null, metrics need an observation time) and `canonicalize_url`. No separate module was needed (CLAUDE.md §22).
+- [x] **T4.4 — Deduplication** (`app/research/deduplication.py`) · deps: T2.7
   - Source ID → canonical URL → content hash → normalised-text hash, backed by database unique constraints.
   - Tests: every dedup path, plus a 20,000-record batch processed with bounded memory.
-- [ ] **T4.5 — Creator import and relevance scoring** (`app/agents/creator_discovery.py`) · deps: T4.1
+  - 2026-12-04: In-batch dedup with sets (`dedupe_rows`) plus the `insert_research_posts` RPC (ON CONFLICT DO NOTHING across all 4 unique keys). Platform posts use `upsert_platform_posts`, which refreshes metrics on the platform ID. No separate module was needed.
+- [x] **T4.5 — Creator import and relevance scoring** (`app/agents/creator_discovery.py`) · deps: T4.1
   - Weighted score over the plan §5 criteria (follower count is never the sole factor), category targets (20/20/15/15/10/10/10), and a coverage report.
   - The LLM is used only for qualitative criteria. When underlying posts are unavailable, record "not evaluated" rather than a guess.
   - Note: the 100-creator, 20,000-post target is reachable only through user-provided or exported data. Report actual coverage honestly.
-- [ ] **T4.6 — Engagement intelligence** (`app/agents/engagement_intelligence.py`) · deps: T4.4
+  - 2026-12-04: Scope changed by user decision (D-017): 20 creators discovered automatically on Bluesky and dev.to (`app/research/creators/`). There is a practitioner pre-filter plus an LLM relevance check of a 40-creator shortlist. Strength is the sum of log engagement as a percentile within each platform. Creators are stored with platform, handle, categories and `public_api` provenance.
+- [x] **T4.6 — Engagement intelligence** (`app/agents/engagement_intelligence.py`) · deps: T4.4
   - Pure Python. `E = 0.40R + 0.30C + 0.30S`, normalised within each creator and observation window. Also velocity and audience-relative engagement (only when audience data is reliable). Every metric stores its method and evidence. Null in, null out.
   - Engagement ranking is kept separate from quality ranking.
   - Tests: reproducible scores, null handling, single-post creators, comparisons across audience sizes.
-- [ ] **T4.7 — Topic and content classification** · deps: T3.4, T4.4
+  - 2026-12-04: `app/research/engagement.py` (engagement-v1, pure). Formula 0.40R + 0.30C + 0.30S over percentile ranks of creator lift. Creators without history use the window median as baseline (regression-tested). Velocity breaks ties. Top-k uses a heap. Scored per platform, with a 10-interaction floor for top posts.
+- [x] **T4.7 — Topic and content classification** · deps: T3.4, T4.4
   - Keyword and rule pass first, LLM only for ambiguous records. Cache validated classifications by content hash. Process in batches with bounded concurrency.
-- [ ] **T4.8 — Research ranking and retrieval** (`app/research/ranking.py`) · deps: T4.6
+  - 2026-12-04: Deterministic topic lexicon with word-boundary matching (`ranking.classify_topic` and `topic_hits`). The LLM handles the judgement call (`LLMRelevanceClassifier`: batched, low reasoning effort, non-essential, falls back gracefully).
+- [x] **T4.8 — Research ranking and retrieval** (`app/research/ranking.py`) · deps: T4.6
   - `ResearchScore` from plan §8 with normalised components and source-type reliability tiers. Full-text-search plus metadata retrieval with hard limits, and heap-based top-K selection.
-- [ ] **T4.9 — (Conditional) pgvector retrieval** · deps: T4.8, T1.2, T7.10
+  - 2026-12-04: `app/research/ranking.py`: the plan.md §8 formula with every component computed by code (topic, reliability prior with community signal, 3-day half-life recency, depth, practicality). arXiv preprints get reliability 0.6. Each run caps any provider at 40%. Full-text-search retrieval is in `ResearchRepository.search_posts`.
+- [x] **T4.9 — (Conditional) pgvector retrieval** · deps: T4.8, T1.2, T7.10
   - Only if the evaluation shows a measurable gain over full-text search. Embedding cache keyed by content hash. Otherwise close this task as "not needed" with the evidence in DECISIONS.md.
+  - 2026-12-04: Not needed: Postgres full-text search covers retrieval (D-009). Revisit only if the T7.10 evaluation shows a gap.
 - [ ] **T4.10 — Content intelligence agent** (`app/agents/content_intelligence.py`) · deps: T4.6, T3.4
   - Hook, structure, format and CTA analysis across many posts. A pattern requires a minimum number of observations; never infer a rule from one post. Writes `content_patterns` with evidence count, confidence, supporting IDs and last-observed date.
-- [ ] **T4.11 — Research service and CLI** (`app/services/research_service.py`, `scripts/run_research.py`) · deps: T4.2–T4.10
-- [ ] **T4.12 — Development fixtures** (`tests/fixtures/`) · deps: T4.2
+- [x] **T4.11 — Research service and CLI** (`app/services/research_service.py`, `scripts/run_research.py`) · deps: T4.2–T4.10
+  - 2026-12-04: `run_topic_discovery` and `run_creator_research` (provider and platform failures isolated). `scripts/run_research.py --part all|topics|creators`. Clean live run: topics 127 fetched, 93 relevant, 60 stored; creators 323 candidates, 20 selected, top 10 stored, LLM classification on, 0 errors.
+- [x] **T4.12 — Development fixtures** (`tests/fixtures/`) · deps: T4.2
   - Sample creators and posts, clearly labelled as sample data. Never loaded into production tables by default.
+  - 2026-12-04: Fixtures live inline in the tests (RSS/Atom/arXiv XML, API JSON). Production tables are never seeded. Live integration tests mark their rows `is_sample` and delete them.
 
 **Phase 4 gate:** importing fixture CSV and JSON gives deterministic dedup and scores; GitHub, Hugging Face and arXiv ingestion works live (or is mocked plus run manually once); the research CLI runs end to end.
+
+- [ ] **T4.13 — Retention for platform posts** · deps: T4.11
+  - Purge `public_api` posts older than a configurable age (default 30 days) and creators absent from recent runs. This keeps the database under the 500 MB cap and honours upstream deletions (Bluesky developer guidelines). It runs with research.
+
+**Gate status (2026-12-04):** ingestion live, CLI end to end, 451 tests and 100% coverage. Open before the gate passes: T4.10 (content intelligence, i.e. pattern extraction) and T4.13 (retention). CSV/JSON import (in T4.2) moves to T8.5.
 
 ---
 
@@ -488,7 +504,7 @@ Integrations without credentials are implemented against their real interface, m
 | LinkedIn developer app with the self-serve products "Share on LinkedIn" and "Sign In with LinkedIn using OpenID Connect", plus `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` (D-013) | Phase 9 | Pending: no partner approval needed; tokens last 60 days |
 | Google OAuth client for dashboard login, plus `ALLOWED_EMAILS` (D-010) | T8.1 | Pending |
 | `BACKUP_ENCRYPTION_KEY` (D-005) | T10.8 | Pending |
-| Research data: creator list and authorised post exports (CSV/JSON) | T4.5, T4.6 | Pending: the 20,000-post target depends on this |
+| Research data | T4.5, T4.6 | Not needed: the engine discovers 20 creators itself on Bluesky and dev.to (user decision, D-017). Optional CSV/JSON import comes with T8.5 |
 
 ## Known risks
 

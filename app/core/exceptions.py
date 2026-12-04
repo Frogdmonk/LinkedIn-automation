@@ -95,6 +95,14 @@ class ResponseTooLargeError(FetchError):
     """The response exceeded the configured size limit and was not read further."""
 
 
+class FetchRateLimitedError(FetchError):
+    """HTTP 429 from an external source. `retry_after` is the server-requested wait."""
+
+    def __init__(self, message: str, *, retry_after: float | None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
 class UnsafeURLError(AppError):
     """An outbound URL failed SSRF / allowlist validation."""
 

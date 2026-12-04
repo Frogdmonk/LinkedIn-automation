@@ -8,13 +8,13 @@ from pydantic import SecretStr
 
 from app.core.config import Settings
 from app.core.exceptions import ProviderError, RateLimitedError
+from app.core.http import parse_duration_seconds
 from app.llm.base import ChatMessage, CompletionRequest
 from app.llm.providers import (
     DEFAULT_REASONING_ALLOWANCE_TOKENS,
     OpenAICompatibleProvider,
     ProviderConfig,
     build_providers,
-    parse_duration_seconds,
 )
 from app.schemas.llm import LLMProvider
 
@@ -303,3 +303,42 @@ def test_shared_http_client_configuration() -> None:
         assert http.timeout.connect == 10.0
         assert http.follow_redirects is False
         assert http.headers["user-agent"] == USER_AGENT
+
+
+@pytest.mark.parametrize(
+    ("style", "expected"),
+    [("groq", {"reasoning_effort": "low"}), ("openrouter", {"reasoning": {"effort": "low"}})],
+)
+def test_reasoning_effort_uses_each_providers_parameter(
+    style: str, expected: dict[str, Any]
+) -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=ok_body())
+
+    low = CompletionRequest(
+        task_name="t",
+        messages=REQUEST.messages,
+        max_output_tokens=10,
+        temperature=0,
+        reasoning_effort="low",
+    )
+    provider(handler, reasoning_style=style).complete(low)
+    assert {k: bodies[0][k] for k in expected} == expected
+
+
+def test_build_gateway_requires_a_provider() -> None:
+    from app.llm.gateway import LLMGateway, build_gateway
+
+    class Ledger:
+        def record(self, usage: object) -> None: ...
+
+        def totals_since(self, since: object) -> list[Any]:
+            return []
+
+    with httpx.Client() as http:
+        assert build_gateway(Settings(_env_file=None), http, Ledger()) is None
+        configured = Settings(_env_file=None, groq_api_key=SecretStr("gsk_x"))
+        assert isinstance(build_gateway(configured, http, Ledger()), LLMGateway)

@@ -234,3 +234,29 @@ The external facts behind these decisions were checked against official document
   - Provider-specific behaviour is data in `ProviderConfig`. The one behavioural difference is the health check: OpenRouter's model must be `:free` and support structured outputs, Groq's must be active.
   - The rest of the module: `base.py` (types), `structured.py` (strict schema and parsing), `gateway.py` (retries, fallback, pacing, repair, budget routing), `usage_tracker.py` (ledger and daily budgets).
 - Consequences: Adding another OpenAI-compatible provider means adding a config entry, not a module. A provider with a different protocol would need its own class implementing the `ChatProvider` protocol, and the gateway would be unchanged.
+
+## D-017 — Creator research: Bluesky and dev.to, 20 creators, top 10 posts in 48 hours
+
+- Date: 2026-12-04
+- Status: Accepted (user direction: no creator list; the engine finds creators itself; 20 creators and the top 10 high-engagement posts from the last two days)
+- Context:
+  - **LinkedIn cannot be read.** Open scopes are only `profile`, `email` and `w_member_social`, and `r_member_social` is closed. The Posts API reads only organisations the member administers. The User Agreement §8.2 bans scraping, including through third-party data brokers, and LinkedIn sued Proxycurl in 2025. Sources: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-overview , https://www.linkedin.com/legal/user-agreement
+  - **Bluesky works without auth.** On `https://api.bsky.app`, `app.bsky.feed.searchPosts` supports `sort=top`, `since` and `lang` (it returns 403 on `public.api.bsky.app`). It also offers `getAuthorFeed`, plus like, repost, reply and quote counts. The developer guidelines have no AI clause, and there is a `!no-unauthenticated` opt-out label. Source: https://endpoints.bsky.app/openapi.bluesky-app.json
+  - **dev.to works without a key.** Its listing has `tag` and `top=<days>` filters and returns reactions and comments. Rate limits are undocumented, and a 429 was observed live.
+  - **Rejected:**
+    - Reddit: approval is required, and the AI and "related services" clauses are broad.
+    - YouTube: the cross-channel aggregation and derived-metrics clauses.
+    - Mastodon: counts are split across instances, and there is no time-filtered search.
+    - Hacker News: posts are mostly link titles, and the YC terms ban data mining.
+- Decision:
+  1. Each run searches Bluesky (7 topic queries) and dev.to (5 tags) for the window's top posts, then keeps posts with a practitioner signal (`selection.post_topic`).
+  2. When an LLM is available, a shortlist of 40 creators (twice the limit) has its best posts classified for practitioner relevance. The calls are batched at 15 posts, use low reasoning effort and are non-essential. The prompt treats posts as delimited, untrusted data. If the LLM is unavailable, the run degrades to the deterministic filter and reports it.
+  3. The 20 strongest creators are chosen by the sum of `log1p(interactions)`, as a percentile *within their platform*. Their feeds add window posts and a baseline.
+  4. Posts with at least 10 interactions are scored with engagement-v1 per platform. A creator without history uses the window median as baseline, so lift is always compared with lift. The top 10 overall are stored with metrics, the score method and full text (dev.to bodies capped at 6,000 characters). Re-collection refreshes metrics in place (`upsert_platform_posts`).
+  5. Authors labelled `!no-unauthenticated`, replies, reposts and moderation-labelled posts are skipped. dev.to requests are spaced 1s apart, and a 429 is retried once after `Retry-After`.
+  6. Groq is called with `reasoning_effort` and OpenRouter with `reasoning.effort` (verified live). Low effort cut Groq reasoning tokens by about 70%.
+- Consequences:
+  - The research corpus is drawn from practitioner posts on Bluesky and dev.to, not LinkedIn. Patterns such as hooks and structure transfer to LinkedIn writing, but platform conventions (length, tone) differ, and generation must adapt them.
+  - Posts are never republished.
+  - Retention: platform posts are re-collected every run. Purging old ones (also needed to honour upstream deletions, per the Bluesky guidelines) is tracked in T4.13.
+  - Live run (2026-12-04): 323 candidates, 20 creators (Bluesky and dev.to), top 10 stored, LLM classification active, no errors.

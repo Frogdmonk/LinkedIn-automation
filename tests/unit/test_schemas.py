@@ -12,10 +12,12 @@ from app.schemas.post import PostStatus
 from app.schemas.research import (
     CollectionMethod,
     PermissionStatus,
+    Platform,
     PostAccessMethod,
     ProvenanceStatus,
     ResearchPostIn,
     ResearchSourceIn,
+    ResearchTopic,
     RetrievalStatus,
     SourceType,
 )
@@ -23,11 +25,28 @@ from app.schemas.research import (
 pytestmark = pytest.mark.unit
 
 NOW = datetime(2026, 12, 4, tzinfo=UTC)
+# Newest migration first: a later migration may redefine a CHECK constraint.
+MIGRATION_SQL = [
+    p.read_text(encoding="utf-8") for p in sorted(MIGRATIONS_DIR.glob("*.sql"), reverse=True)
+]
 SCHEMA_SQL = (MIGRATIONS_DIR / "0001_initial_schema.sql").read_text(encoding="utf-8")
 
 
 def sql_check_values(table: str, column: str) -> set[str]:
-    """Extract the `column in (...)` CHECK list for `column` inside `create table <table>`."""
+    """The current `column in (...)` CHECK list for `table`, from the newest migration
+    statement (create or alter table) that defines one."""
+    for sql in MIGRATION_SQL:
+        for statement in reversed(sql.split(";")):
+            # The lookahead stops "table creators" matching "table creators_archive".
+            if not re.search(rf"table {table}(?![a-z_])", statement):
+                continue
+            check = re.search(rf"check \({column} in \((.*?)\)\)", statement, re.DOTALL)
+            if check:
+                return set(re.findall(r"'([a-z_]+)'", check[1]))
+    return _create_table_check(table, column)
+
+
+def _create_table_check(table: str, column: str) -> set[str]:
     table_sql = re.search(rf"create table {table} \((.*?)\n\);", SCHEMA_SQL, re.DOTALL)
     assert table_sql, table
     check = re.search(
@@ -51,6 +70,9 @@ def sql_check_values(table: str, column: str) -> set[str]:
         (LLMProvider, "llm_usage", "provider"),
         (RequestStatus, "llm_usage", "request_status"),
         (PostStatus, "generated_posts", "status"),
+        (Platform, "creators", "platform"),
+        (Platform, "research_posts", "platform"),
+        (ResearchTopic, "research_sources", "topic"),
     ],
 )
 def test_enums_match_database_check_constraints(
@@ -132,6 +154,7 @@ class TestCreator:
         creator = CreatorIn(
             display_name="Ada",
             profile_url="https://www.LinkedIn.com/in/ada/?utm_source=share",
+            platform=Platform.LINKEDIN,
             categories=frozenset({CreatorCategory.AGENTIC_AI}),
             discovery_source="user_list",
         )
@@ -143,6 +166,7 @@ class TestCreator:
             CreatorIn(
                 display_name="Ada",
                 profile_url="https://linkedin.com/in/ada",
+                platform=Platform.LINKEDIN,
                 categories=frozenset(),
                 discovery_source="user_list",
             )
@@ -158,3 +182,9 @@ def test_usage_record_rejects_negative_tokens() -> None:
             duration_ms=5,
             input_tokens=-1,
         )
+
+
+def test_engagement_score_requires_its_method() -> None:
+    with pytest.raises(ValidationError, match="engagement_method"):
+        post(engagement_score=0.5)
+    assert post(engagement_score=0.5, engagement_method="engagement-v1").engagement_score == 0.5

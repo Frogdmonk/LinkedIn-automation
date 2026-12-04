@@ -4,8 +4,11 @@ Method `engagement-v1`:
 1. **Creator lift.** For each metric, `log1p(value) - log1p(creator_median)`, where the
    median comes from the creator's own posts *before* the scoring window (at least
    `MIN_BASELINE_POSTS` of them). This normalises away audience size, so a small creator's
-   breakout post can outrank a large creator's average one. Without a baseline, plain
-   `log1p(value)` is used and the method string says so.
+   breakout post can outrank a large creator's average one. A creator without enough
+   history is measured against the window's median for that metric instead, so every
+   post in a window is ranked on the same kind of quantity (lift). Mixing raw counts
+   with lifts would favour creators with no history. The method string records which
+   baseline was used.
 2. **Comparable window.** Lifts are converted to percentile ranks among the candidate posts
    from the same observation window (ties get averaged ranks), giving values in [0, 1].
 3. **Weighting.** `E = 0.40·R + 0.30·C + 0.30·S`. A missing metric is dropped and the
@@ -71,7 +74,7 @@ def creator_baselines(history: Iterable[EngagementInput]) -> dict[str, dict[str,
     }
 
 
-def _percentile_ranks(values: Mapping[str, float]) -> dict[str, float]:
+def percentile_ranks(values: Mapping[str, float]) -> dict[str, float]:
     """Map key → percentile in [0, 1]; ties share their average rank."""
     if len(values) == 1:
         return dict.fromkeys(values, 1.0)
@@ -101,6 +104,11 @@ def score_posts(
     candidates: Sequence[EngagementInput], baselines: Mapping[str, Mapping[str, float]]
 ) -> list[EngagementScore]:
     """Score posts from one observation window. Output order matches input order."""
+    window_median = {
+        name: float(statistics.median(values))
+        for name in METRIC_WEIGHTS
+        if (values := [v for p in candidates if (v := p.metric(name)) is not None])
+    }
     lifts: dict[str, dict[str, float]] = defaultdict(dict)  # metric → post → lift
     for post in candidates:
         baseline = baselines.get(post.creator_key, {})
@@ -108,11 +116,9 @@ def score_posts(
             value = post.metric(name)
             if value is None:
                 continue
-            lift = math.log1p(value)
-            if name in baseline:
-                lift -= math.log1p(baseline[name])
-            lifts[name][post.post_key] = lift
-    percentiles = {name: _percentile_ranks(per_post) for name, per_post in lifts.items()}
+            reference = baseline.get(name, window_median[name])
+            lifts[name][post.post_key] = math.log1p(value) - math.log1p(reference)
+    percentiles = {name: percentile_ranks(per_post) for name, per_post in lifts.items()}
 
     scores: list[EngagementScore] = []
     for post in candidates:
@@ -121,7 +127,7 @@ def score_posts(
         normalisation = (
             "creator-lift"
             if available and all(n in baseline for n in available)
-            else "absolute-log"
+            else "window-median"
         )
         if available:
             total_weight = sum(METRIC_WEIGHTS[name] for name in available)

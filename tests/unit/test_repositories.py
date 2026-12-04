@@ -109,7 +109,8 @@ def test_empty_inputs_make_no_requests() -> None:
     client: Any = _NoCallClient()
     assert ResearchRepository(client).upsert_sources([]) == {}
     assert ResearchRepository(client).insert_new_posts([]).inserted == 0
-    assert CreatorRepository(client).upsert_creators([]) == 0
+    assert CreatorRepository(client).upsert_creators([]) == {}
+    assert ResearchRepository(client).upsert_platform_posts([]) == 0
 
 
 def test_supabase_client_requires_configuration() -> None:
@@ -119,3 +120,10 @@ def test_supabase_client_requires_configuration() -> None:
 
     with pytest.raises(ConfigurationError, match="SUPABASE_URL"):
         create_supabase_client(Settings(_env_file=None))
+
+
+def test_platform_posts_require_platform_id() -> None:
+    from app.database.repositories.research import ResearchRepository
+
+    with pytest.raises(ValueError, match="platform_post_id"):
+        ResearchRepository(_NoCallClient()).upsert_platform_posts([make_post("no id")])

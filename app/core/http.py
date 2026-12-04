@@ -4,17 +4,39 @@ plan.md §16-17: one HTTP client, explicit timeouts, SSRF protection, and size l
 untrusted content.
 """
 
+import re
 from dataclasses import dataclass
 
 import httpx
 
-from app.core.exceptions import FetchError, ResponseTooLargeError, UnsafeURLError
+from app.core.exceptions import (
+    FetchError,
+    FetchRateLimitedError,
+    ResponseTooLargeError,
+    UnsafeURLError,
+)
 from app.core.security import Resolver, resolve_host, validate_outbound_url
 
 USER_AGENT = "linkedin-content-agent/0.1 (+https://github.com/Frogdmonk/LinkedIn-automation)"
 CONNECT_TIMEOUT_SECONDS = 10.0
 DEFAULT_MAX_BYTES = 2_000_000
 DEFAULT_MAX_REDIRECTS = 3
+_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)(ms|h|m|s)")
+_UNIT_SECONDS = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
+
+
+def parse_duration_seconds(value: str | None) -> float | None:
+    """Parse provider durations such as '2', '735ms', '1m26.4s' into seconds."""
+    if not value:
+        return None
+    text = value.strip()
+    try:
+        return float(text)
+    except ValueError:
+        parts = _DURATION_PART.findall(text)
+        if not parts or "".join(n + u for n, u in parts) != text:
+            return None
+        return sum(float(number) * _UNIT_SECONDS[unit] for number, unit in parts)
 
 
 def create_http_client(timeout_seconds: float) -> httpx.Client:
@@ -66,6 +88,11 @@ def safe_get(
                     current = str(response.url.join(location))
                     query = None  # the Location header already carries its own query
                     continue
+                if response.status_code == 429:
+                    raise FetchRateLimitedError(
+                        f"HTTP 429 from {current}",
+                        retry_after=parse_duration_seconds(response.headers.get("retry-after")),
+                    )
                 if response.status_code >= 400:
                     raise FetchError(f"HTTP {response.status_code} from {current}")
                 body = _read_limited(response, max_bytes)

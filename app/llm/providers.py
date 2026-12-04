@@ -4,16 +4,16 @@ Both providers speak the same protocol, so one class is configured twice instead
 maintaining two near-identical modules (CLAUDE.md §5; recorded as D-016).
 """
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from pydantic import SecretStr
 
 from app.core.config import Settings
 from app.core.exceptions import ProviderError, RateLimitedError
+from app.core.http import parse_duration_seconds
 from app.llm.base import CompletionRequest, CompletionResult, ModelHealth, RateLimitSnapshot
 from app.schemas.llm import LLMProvider
 
@@ -24,8 +24,6 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_REASONING_ALLOWANCE_TOKENS = 1_024
 _RETRYABLE_STATUS = frozenset({408, 409, 500, 502, 503, 504})
 _MAX_ERROR_TEXT = 200
-_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)(ms|h|m|s)")
-_UNIT_SECONDS = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,20 +36,9 @@ class ProviderConfig:
     reasoning_allowance_tokens: int = DEFAULT_REASONING_ALLOWANCE_TOKENS
     extra_body: Mapping[str, Any] = field(default_factory=dict)
     extra_headers: Mapping[str, str] = field(default_factory=dict)
-
-
-def parse_duration_seconds(value: str | None) -> float | None:
-    """Parse provider durations such as '2', '735ms', '1m26.4s' into seconds."""
-    if not value:
-        return None
-    text = value.strip()
-    try:
-        return float(text)
-    except ValueError:
-        parts = _DURATION_PART.findall(text)
-        if not parts or "".join(n + u for n, u in parts) != text:
-            return None
-        return sum(float(number) * _UNIT_SECONDS[unit] for number, unit in parts)
+    # How this provider spells reasoning effort: Groq takes a top-level `reasoning_effort`,
+    # OpenRouter takes `reasoning: {effort}` (both verified live 2026-12-04).
+    reasoning_style: Literal["groq", "openrouter"] = "groq"
 
 
 def _int_header(headers: httpx.Headers, name: str) -> int | None:
@@ -95,6 +82,11 @@ class OpenAICompatibleProvider:
             "stream": False,  # Groq structured outputs do not support streaming
             **self._config.extra_body,
         }
+        if request.reasoning_effort is not None:
+            if self._config.reasoning_style == "groq":
+                body["reasoning_effort"] = request.reasoning_effort
+            else:
+                body["reasoning"] = {"effort": request.reasoning_effort}
         if request.json_schema is not None:
             body["response_format"] = {
                 "type": "json_schema",
@@ -225,6 +217,7 @@ def build_providers(settings: Settings, http: httpx.Client) -> list[OpenAICompat
                     # Route only to endpoints that honour response_format (D-008).
                     extra_body={"provider": {"require_parameters": True}},
                     extra_headers={"X-OpenRouter-Title": "linkedin-content-agent"},
+                    reasoning_style="openrouter",
                 ),
                 http,
             )

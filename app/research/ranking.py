@@ -141,12 +141,21 @@ def _text(source: ResearchSourceIn) -> str:
     return f"{source.source_title or ''} {source.summary or ''}"
 
 
-def classify_topic(text: str) -> tuple[ResearchTopic | None, float]:
-    """Return (topic label, relevance in [0, 1]) from lexicon hits."""
-    hits_by_topic = {
+def topic_hits(text: str) -> dict[ResearchTopic, set[str]]:
+    """Distinct lexicon terms found, per topic group."""
+    return {
         topic: {term for pattern, term in patterns if pattern.search(text)}
         for topic, patterns in _TOPIC_PATTERNS.items()
     }
+
+
+def has_depth_signal(text: str) -> bool:
+    return any(pattern.search(text) for pattern in _DEPTH_PATTERNS)
+
+
+def classify_topic(text: str) -> tuple[ResearchTopic | None, float]:
+    """Return (topic label, relevance in [0, 1]) from lexicon hits."""
+    hits_by_topic = topic_hits(text)
     distinct = set().union(*hits_by_topic.values())
     if not distinct:
         return None, 0.0

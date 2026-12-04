@@ -21,6 +21,7 @@ from app.schemas.llm import LLMProvider, LLMUsageRecord, RequestStatus
 from app.schemas.research import (
     CollectionMethod,
     PermissionStatus,
+    Platform,
     PostAccessMethod,
     ProvenanceStatus,
     ResearchPostIn,
@@ -113,13 +114,15 @@ def test_creators_round_trip(client: Client) -> None:
     creator = CreatorIn(
         display_name=f"Test Creator {RUN}",
         profile_url=url,
+        platform=Platform.OTHER,
         categories=frozenset({CreatorCategory.AGENTIC_AI, CreatorCategory.RAG_VECTOR_DB}),
         discovery_source="integration_test",
         relevance_score=99.5,
         is_sample=True,
     )
     try:
-        assert repo.upsert_creators([creator, creator]) == 1  # duplicate input collapsed
+        ids = repo.upsert_creators([creator, creator])  # duplicate input collapsed
+        assert list(ids) == [url]
         listed = {c.profile_url: c for c in repo.list_creators(limit=100)}
         assert listed[url].categories == creator.categories
         assert listed[url].relevance_score == 99.5
@@ -151,3 +154,33 @@ def test_usage_ledger_totals(client: Client) -> None:
             repo.totals_since(datetime(2026, 1, 1))  # noqa: DTZ001 - naive on purpose
     finally:
         client.table("llm_usage").delete().eq("task_name", task).execute()
+
+
+def test_platform_posts_upsert_refreshes_metrics(
+    research: ResearchRepository, client: Client
+) -> None:
+    def snapshot(likes: int) -> ResearchPostIn:
+        return ResearchPostIn(
+            content=f"Agent eval lessons [{RUN}]",
+            platform=Platform.BLUESKY,
+            platform_post_id=f"at://test/{RUN}",
+            source_url=f"https://bsky.app/profile/test/post/{RUN}",
+            access_method=PostAccessMethod.PUBLIC_API,
+            provenance_status=ProvenanceStatus.PUBLIC_API,
+            reactions=likes,
+            metrics_observed_at=datetime.now(UTC),
+            engagement_score=0.5,
+            engagement_method="engagement-v1; test",
+            is_sample=True,
+        )
+
+    assert research.upsert_platform_posts([snapshot(10)]) == 1
+    assert research.upsert_platform_posts([snapshot(25)]) == 1  # same post, newer metrics
+    rows = (
+        client.table("research_posts")
+        .select("reactions,platform")
+        .eq("platform_post_id", f"at://test/{RUN}")
+        .execute()
+        .data
+    )
+    assert rows == [{"reactions": 25, "platform": "bluesky"}]

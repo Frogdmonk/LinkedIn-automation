@@ -1,6 +1,7 @@
 """Creator registry (plan.md §5 Agent 1)."""
 
 from collections.abc import Sequence
+from uuid import UUID
 
 from supabase import Client
 
@@ -17,8 +18,9 @@ class CreatorRepository:
     def __init__(self, client: Client) -> None:
         self._client = client
 
-    def upsert_creators(self, creators: Sequence[CreatorIn]) -> int:
+    def upsert_creators(self, creators: Sequence[CreatorIn]) -> dict[str, UUID]:
         """Insert or update creators by canonical profile URL and add their categories.
+        Returns profile URL → creator ID.
 
         Two requests, not atomic. A failure between them leaves a creator without some
         categories, and re-running the import repairs it because both steps are idempotent.
@@ -26,7 +28,7 @@ class CreatorRepository:
         """
         by_url = {c.profile_url: c for c in creators}
         if not by_url:
-            return 0
+            return {}
         rows = [c.model_dump(mode="json", exclude={"categories"}) for c in by_url.values()]
         response = execute(self._client.table("creators").upsert(rows, on_conflict="profile_url"))
         ids = {row["profile_url"]: row["id"] for row in response.data}
@@ -40,7 +42,7 @@ class CreatorRepository:
                 category_rows, on_conflict="creator_id,category", ignore_duplicates=True
             )
         )
-        return len(rows)
+        return {url: UUID(str(creator_id)) for url, creator_id in ids.items()}
 
     def list_creators(self, *, offset: int = 0, limit: int = 50) -> list[CreatorSummary]:
         """Creators by relevance, paginated (never an unbounded query)."""
