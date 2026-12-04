@@ -38,7 +38,7 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 
 ## Current state (2026-12-04)
 
-- Phase 0 is done locally: git repository, tooling, lockfile, CI workflow and decision log. Nothing has been committed yet, and no GitHub remote exists, so CI has not run.
+- Phase 0 is complete and pushed to https://github.com/Frogdmonk/LinkedIn-automation with CI green. `.env.example` is deferred to T2.1 by design. Phase 1 (documentation research) is in progress.
 - No external credentials have been confirmed yet (see [External dependencies](#external-dependencies--credentials)).
 
 ---
@@ -63,10 +63,10 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
   - Ruff rules (including `F401`/`F841` unused code and `ERA` commented-out code), mypy in strict mode for `app/`, pytest markers `unit`, `integration`, `evaluation` and `live` (live tests are skipped unless explicitly enabled), and a coverage configuration.
   - Done when: the phase-gate commands run (green on an empty package).
   - 2026-12-04: Ruff also enforces no `print` (T20), no blind `except` (BLE), timezone-aware datetimes (DTZ) and bandit security rules (S). Pytest runs with `--strict-markers` and `-m "not live"`. Gate result: ruff check ✓, ruff format ✓, mypy ✓ (1 file), vulture ✓, pytest 5 passed.
-- [/] **T0.5 — CI workflow for lint, types and tests** · deps: T0.4
+- [x] **T0.5 — CI workflow for lint, types and tests** · deps: T0.4
   - `.github/workflows/ci.yml` runs on push and pull request with `permissions: contents: read` and **no secrets**. Plan §14 lists only five operational workflows, but this one is needed to verify the Definition of Done item "Automated tests pass". Record the justification in DECISIONS.md.
   - Done when: CI is green on the first push.
-  - 2026-12-04: Workflow written. Actions pinned to commit SHAs (checkout v7.0.1, setup-uv v10.4.2), `persist-credentials: false`, a concurrency group, and a 10-minute timeout. The YAML parses. **Remaining:** blocked on creating a GitHub repository and pushing; CI has never run.
+  - 2026-12-04: Workflow written. Actions pinned to commit SHAs (checkout v7.0.1, setup-uv v10.4.2), `persist-credentials: false`, a concurrency group, and a 10-minute timeout. The YAML parses. First push to `Frogdmonk/LinkedIn-automation` (commit 2feaae0): CI green, run 47270672625.
 - [x] **T0.6 — Create `DECISIONS.md`** · deps: T0.1
   - Use an ADR-lite format: ID, date, context, decision, consequences. Phase 1 fills it.
   - Done when: the file exists with its template and the T0.5 entry.
@@ -437,7 +437,7 @@ Integrations without credentials are implemented against their real interface, m
 
 | Item | Needed by | Status |
 |---|---|---|
-| GitHub repository (public or private; affects Actions minutes and the 60-day schedule rule) | T0.5, Phase 10 | Not set up; `gh` CLI is installed but not logged in |
+| GitHub repository (public or private; affects Actions minutes and the 60-day schedule rule) | T0.5, Phase 10 | Done: `Frogdmonk/LinkedIn-automation`, default branch `main` |
 | Supabase project + `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, direct DB connection string | T2.8+ | Pending |
 | `GROQ_API_KEY`, `GROQ_MODEL` | T3.2 | Pending |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | T3.3 | Pending |
