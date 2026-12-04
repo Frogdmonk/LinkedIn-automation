@@ -15,7 +15,6 @@ ENV_VARS = (
     "GROQ_MODEL",
     "OPENROUTER_API_KEY",
     "OPENROUTER_MODEL",
-    "PEXELS_API_KEY",
 )
 SECRET = "sb_secret_TOPSECRETVALUE123"  # noqa: S105 - fake value used to test redaction
 DB_URL = "postgresql://postgres.abc:pw-SECRET@aws-0-x.pooler.supabase.com:5432/postgres"
@@ -41,7 +40,6 @@ def test_full_configuration_enables_every_feature(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("GROQ_API_KEY", "gsk_x")
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-x")
     monkeypatch.setenv("OPENROUTER_MODEL", "vendor/model:free")
-    monkeypatch.setenv("PEXELS_API_KEY", "px")
     settings = load_settings(env_file=None)
     assert all(settings.features.values())
 

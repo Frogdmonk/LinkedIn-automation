@@ -50,7 +50,6 @@ class Feature(StrEnum):
     DATABASE = "database"
     LLM_PRIMARY = "llm_primary"
     LLM_FALLBACK = "llm_fallback"
-    IMAGES = "images"
 
 
 class Settings(BaseSettings):
@@ -70,8 +69,6 @@ class Settings(BaseSettings):
 
     openrouter_api_key: SecretStr | None = None
     openrouter_model: str | None = None
-
-    pexels_api_key: SecretStr | None = None
 
     @field_validator("supabase_url")
     @classmethod
@@ -138,7 +135,6 @@ class Settings(BaseSettings):
             ),
             Feature.LLM_PRIMARY: self.groq_api_key is not None,
             Feature.LLM_FALLBACK: all((self.openrouter_api_key, self.openrouter_model)),
-            Feature.IMAGES: self.pexels_api_key is not None,
         }
 
 

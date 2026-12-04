@@ -24,6 +24,18 @@ class ConfigurationError(AppError):
     default_user_message = "The application is not configured correctly."
 
 
+class DatabaseUnavailableError(AppError):
+    """The database could not be reached. The message never contains driver error text."""
+
+    default_user_message = "The database is currently unavailable."
+
+
+class MigrationError(AppError):
+    """A schema migration is invalid, was modified after being applied, or failed."""
+
+    default_user_message = "The database schema could not be updated."
+
+
 class UnsafeURLError(AppError):
     """An outbound URL failed SSRF / allowlist validation."""
 

@@ -40,8 +40,8 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 
 - Phase 0 is complete and pushed to https://github.com/Frogdmonk/LinkedIn-automation with CI green. `.env.example` is deferred to T2.1 by design.
 - Phase 1 is complete: decisions D-004 to D-013 and `docs/ARCHITECTURE.md`.
-- Phase 2 in progress. Done: T2.1 config, T2.2 logging, T2.6 lifecycle, T2.7 hashing, and part of T2.3 and T2.4. Next: T2.5 schemas, then T2.8 to T2.11 database work, which is blocked until `SUPABASE_SECRET_KEY` and `SUPABASE_DB_URL` are in `.env`.
-- No external credentials have been confirmed yet (see [External dependencies](#external-dependencies--credentials)).
+- Phase 2 in progress. Done: T2.1, T2.2, T2.6, T2.7, T2.8, T2.9 and T2.11, plus part of T2.3, T2.4 and T2.10. **The schema is live on Supabase.** Next: T2.5 Pydantic schemas, then the T2.10 repositories, which need the Supabase SDK.
+- Credentials: Supabase and Groq are configured and verified. OpenRouter is pending (see [External dependencies](#external-dependencies--credentials)).
 
 ---
 
@@ -149,7 +149,7 @@ Verify every external capability against official documentation. Don't invent AP
   - Content hash, normalised-text hash (Unicode NFKC, case and whitespace folding, URL stripping) and canonical URL normalisation (tracking parameters removed).
   - Tests: deterministic output and the normalisation edge cases.
   - 2026-12-04: done in `app/core/hashing.py`, 100% coverage.
-- [ ] **T2.8 — SQL migrations** (`app/database/migrations/`) · deps: T1.8, T2.5
+- [x] **T2.8 — SQL migrations** (`app/database/migrations/`) · deps: T1.8, T2.5
   - All tables from plan §12 (`creators`, `research_sources`, `research_posts`, `content_patterns`, `daily_briefs`, `generated_posts`, `images`, `approvals`, `publishing_logs`, `llm_usage`), plus the tables the spec requires elsewhere but doesn't list:
     - `post_versions`: approval invalidation needs versioned text (plan §11).
     - `image_candidates`: several alternatives per post for the dashboard (plan §9).
@@ -168,14 +168,18 @@ Verify every external capability against official documentation. Don't invent AP
   - Postgres RPC functions for the transactional operations chosen in D-DB.
   - The checkpointer schema is set up as LangGraph documents it.
   - Done when: the migrations apply cleanly to a fresh Supabase project and re-running them is a no-op.
-- [ ] **T2.9 — Migration runner** (`scripts/migrate_database.py`) · deps: T2.8
+  - 2026-12-04: `0001_initial_schema.sql` is applied to Supabase. It has 16 tables plus the `content_diversity_ledger` view, with RLS on every table and no policies. It enforces: dedup on four keys; nullable metrics that require an observation time; a unique `(date, slot)` brief; an append-only approvals trigger; one success per post and a unique idempotency key on publishing logs; provider and licence checks on images. `tests/integration/test_schema.py` checks every constraint against the live database inside a rolled-back schema. RPC functions are added with their services (T7.9, T8.10, T9.4). The checkpointer's `setup()` comes in Phase 5.
+- [x] **T2.9 — Migration runner** (`scripts/migrate_database.py`) · deps: T2.8
   - Ordered, tracked in a `schema_migrations` table, run explicitly (never at app startup), with a dry-run mode.
-- [ ] **T2.10 — Database client and repositories** (`app/database/client.py`, `app/database/repositories/`) · deps: T2.8
+  - 2026-12-04: `app/database/migrator.py`. Each migration runs in its own transaction and is recorded with a SHA-256 checksum. The runner rejects an applied migration that has been modified or is missing, and a new migration numbered behind an applied one. A Postgres advisory lock serialises runs, and a failed migration reports its SQLSTATE plus the server message (never connection text). Unit tests, and integration tests run in a rolled-back schema.
+- [/] **T2.10 — Database client and repositories** (`app/database/client.py`, `app/database/repositories/`) · deps: T2.8
   - One client factory that is injected, never created inside agents (CLAUDE.md §6). Focused repositories (creators, research, posts and approvals, images, publishing, usage, runs) with pagination, bulk upsert and explicit column lists.
   - Tests: an integration test against a disposable database or local Supabase (marker `integration`), plus unit tests with the client mocked at the boundary.
+  - 2026-12-04 (partial): `connect_postgres()` is done. It uses the pooler-safe `prepare_threshold=None`, and connection failures raise `DatabaseUnavailableError` carrying only the class and SQLSTATE. The security requirement below is tested. **Remaining:** the Supabase SDK client (`supabase` with `httpx<0.29`) and the repositories.
   - **Security requirement (incident 2026-12-04):** psycopg connection errors can echo fragments of the password, for example in an `invalid percent-encoded token` message, and the log redactor only catches the full DSN. The client must catch `psycopg.Error` at the connection boundary and log or raise only the error class and SQLSTATE, never `str(exc)`. Add a test that feeds in a malformed DSN.
-- [ ] **T2.11 — `docs/DATABASE.md`** · deps: T2.8
+- [x] **T2.11 — `docs/DATABASE.md`** · deps: T2.8
   - Entity-relationship overview, constraints, indexes, RLS, retention policy and how to apply migrations.
+  - 2026-12-04: written. The retention policy itself is defined in Phase 4.
 
 **Phase 2 gate:** phase gate green, migrations applied to a real Supabase project, repository integration tests pass.
 
@@ -266,9 +270,9 @@ Verify every external capability against official documentation. Don't invent AP
 ## Phase 6 — Image engine
 
 - [ ] **T6.1 — Image provider protocol** (`app/images/base.py`) · deps: T2.5
-- [ ] **T6.2 — Pexels provider** (`app/images/pexels.py`) · deps: T6.1, T1.5
-  - Search, metadata, photographer credit and Pexels link.
-- [!] **T6.3 — Unsplash provider** (`app/images/unsplash.py`) · deps: T6.1, T1.5
+- [ ] **T6.2 — Openverse provider** (`app/images/openverse.py`) · deps: T6.1, D-015
+  - Anonymous `GET /v1/images/` with `license=cc0,pdm&category=photograph&mature=false`. Store the creator, licence and `foreign_landing_url`, and respect 429 responses. Footer credit: "uses Openverse, not endorsed by it". (Replaces Pexels: user decision 2026-12-04.)
+- [x] ~~**T6.3 — Unsplash provider**~~: REMOVED 2026-12-04 by D-015. Original text: (`app/images/unsplash.py`) · deps: T6.1, T1.5
   - Hotlinked URLs, `download_location` tracking triggered on selection, attribution with UTM parameters as required.
   - BLOCKED (D-011): Unsplash's hotlinking rule conflicts with uploading the file to LinkedIn. Build this only after Unsplash confirms in writing that uploading is allowed.
 - [ ] **T6.4 — Visual concept and query generation** · deps: T3.4
@@ -284,7 +288,7 @@ Verify every external capability against official documentation. Don't invent AP
 - [ ] **T6.8 — Topic test set** · deps: T6.7
   - Evaluate image selection for RAG, agents, LLM inference and MCP topics (plan §9 examples). Record the results.
 
-**Phase 6 gate:** every sample topic yields at least one valid candidate or an SVG fallback, and no broken URL is stored as valid.
+**Phase 6 gate:** every sample topic gets a generated visual (primary, D-015), plus Openverse candidates where available, and no broken URL is stored as valid.
 
 ---
 
@@ -456,8 +460,7 @@ Integrations without credentials are implemented against their real interface, m
 | Supabase project + `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (`sb_secret_…`), session-pooler `SUPABASE_DB_URL` (D-006) | T2.8+ | Partial: `SUPABASE_URL` is set; still need `SUPABASE_SECRET_KEY` and `SUPABASE_DB_URL` |
 | `GROQ_API_KEY`, `GROQ_MODEL` | T3.2 | Done: in local `.env` and verified live (D-014). Rotate it, because it was pasted in chat, then add it as an Actions secret in Phase 10 |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | T3.3 | Pending |
-| `PEXELS_API_KEY` | T6.2 | Pending |
-| `UNSPLASH_ACCESS_KEY` (optional) | T6.3 | Pending |
+| Openverse: no key needed (optional free registration raises limits) | T6.2 | Not needed |
 | LinkedIn developer app with the self-serve products "Share on LinkedIn" and "Sign In with LinkedIn using OpenID Connect", plus `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` (D-013) | Phase 9 | Pending: no partner approval needed; tokens last 60 days |
 | Google OAuth client for dashboard login, plus `ALLOWED_EMAILS` (D-010) | T8.1 | Pending |
 | `BACKUP_ENCRYPTION_KEY` (D-005) | T10.8 | Pending |

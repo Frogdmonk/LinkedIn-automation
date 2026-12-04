@@ -43,9 +43,9 @@ def test_rejects_non_ip_resolver_output() -> None:
 
 def test_accepts_public_https_url() -> None:
     result = validate_outbound_url(
-        "https://api.pexels.com/v1/search?query=rag", resolver=resolver_returning(PUBLIC_IP)
+        "https://api.openverse.org/v1/images/?q=rag", resolver=resolver_returning(PUBLIC_IP)
     )
-    assert result.host == "api.pexels.com"
+    assert result.host == "api.openverse.org"
     assert result.port == 443
     assert result.resolved_addresses == (PUBLIC_IP,)
 
@@ -116,11 +116,11 @@ def test_rejects_empty_resolution() -> None:
 
 
 class TestAllowlist:
-    allowed = frozenset({"pexels.com", "api.unsplash.com"})
+    allowed = frozenset({"openverse.org", "api.github.com"})
 
     @pytest.mark.parametrize(
         "url",
-        ["https://pexels.com/x", "https://images.pexels.com/x", "https://API.Unsplash.com/x."],
+        ["https://openverse.org/x", "https://api.openverse.org/x", "https://API.GitHub.com/x."],
     )
     def test_allows_listed_hosts_and_subdomains(self, url: str) -> None:
         validate_outbound_url(
@@ -130,9 +130,9 @@ class TestAllowlist:
     @pytest.mark.parametrize(
         "url",
         [
-            "https://evilpexels.com/x",  # suffix without a dot boundary
-            "https://pexels.com.evil.example/x",
-            "https://unsplash.com/x",  # parent of an allowed subdomain
+            "https://evilopenverse.org/x",  # suffix without a dot boundary
+            "https://openverse.org.evil.example/x",
+            "https://github.com/x",  # parent of an allowed subdomain
         ],
     )
     def test_rejects_unlisted_hosts(self, url: str) -> None:

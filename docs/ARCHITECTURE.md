@@ -9,7 +9,7 @@ Twice a day (08:00 and 18:00 IST) a scheduled job:
 1. researches current GenAI and Agentic AI developments from permitted sources;
 2. picks a topic that differs from recent posts and from the other slot that day;
 3. writes one evidence-grounded LinkedIn draft;
-4. attaches a relevant, properly licensed image or a generated diagram;
+4. attaches a visual generated from the post's own content (diagram or takeaway card), or a CC0/public-domain photo from Openverse (D-015);
 5. validates the draft;
 6. saves it for review.
 
@@ -36,7 +36,7 @@ A human reviews, edits and approves each draft in a Streamlit dashboard. Publish
           └────────────────────────────────────────────────┘
                  │ outbound HTTPS only, allowlisted hosts (SSRF guard ✅)
                  ▼
-  Groq · OpenRouter · Pexels · GitHub · Hugging Face · arXiv · RSS feeds · LinkedIn
+  Groq · OpenRouter · Openverse · GitHub · Hugging Face · arXiv · RSS feeds · LinkedIn
 ```
 
 - The dashboard and the scheduled jobs are independent. If the dashboard is asleep (Community Cloud sleeps apps after 12 hours without traffic), generation still runs.
@@ -49,11 +49,11 @@ A human reviews, edits and approves each draft in a Streamlit dashboard. Publish
 |---|---|---|
 | Core | `app/core/` | config, structured logging, errors ✅, hashing ✅, SSRF-safe URL validation ✅ |
 | Schemas | `app/schemas/` | Pydantic domain models and enums, post lifecycle ✅ |
-| Data access | `app/database/` | client factory, repositories, SQL migrations, RPC definitions |
+| Data access | `app/database/` | pooler-safe connection ✅, checksummed migrations ✅, initial schema ✅, repositories, RPC definitions |
 | LLM | `app/llm/` | provider-independent gateway (Groq primary, OpenRouter `:free` fallback), budgets, usage ledger (D-008) |
 | Research | `app/research/` | ingestion providers, normalisation, dedup, ranking, full-text-search retrieval (D-009, D-012) |
 | Agents | `app/agents/` | creator discovery, research ingestion, engagement intelligence, content intelligence, content generation |
-| Images | `app/images/` | Pexels search, relevance scoring, validation, SVG → PNG diagrams (D-011) |
+| Images | `app/images/` | generated SVG → PNG visuals (primary), Openverse CC0/PDM search, relevance scoring, validation (D-011, D-015) |
 | Orchestration | `app/graph/` | typed LangGraph state, nodes, routing, compiled workflow (D-007) |
 | Publishing | `app/publishing/` | LinkedIn OAuth, image upload, post creation, publishing service (D-013) |
 | Services | `app/services/` | approval, content, research and scheduling use-cases called by the UI and the scripts |
@@ -121,7 +121,7 @@ flowchart TD
 |---|---|---|
 | Groq | Developer-plan figures: 1K RPD, 200K TPD per model (free-plan figures unverified) | ~20 requests/day |
 | OpenRouter `:free` | 20 RPM, 50 RPD | fallback only |
-| Pexels | 200/hour, 20K/month | ~10–20/day |
+| Openverse (anonymous) | ~100/min, ~1,000/day (observed, undocumented) | ~10/day |
 | Supabase Free | 500 MB DB, 5 GB egress, pauses after ~7 days idle | daily activity from the jobs; retention policy keeps the DB under the cap |
 | GitHub Actions | free for public repositories | ~5 runs/day |
 | LinkedIn | 150 member requests/day, 60-day tokens | ≤ 2 posts/day |

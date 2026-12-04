@@ -207,3 +207,19 @@ The external facts behind these decisions were checked against official document
 - Context: A live call to Groq with the project key returned these response headers for `openai/gpt-oss-120b`: `x-ratelimit-limit-requests: 1000` (per day) and `x-ratelimit-limit-tokens: 8000` (per minute). This resolves the "unverified" free-plan item in D-008. `GET /models` lists `openai/gpt-oss-120b`, `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` as active, each with a 131,072-token context window. The `meta-llama/llama-prompt-guard-2-*` classifiers are also available.
 - Decision: The limit is 8K tokens per minute, and input and output both count toward it. The gateway therefore enforces a per-request ceiling of 6,000 tokens (prompt plus `max_tokens`) by default, and paces calls using the `x-ratelimit-remaining-tokens` header. Research briefs are built to fit within that ceiling, not within the context window. Prompt Guard is evaluated as an extra prompt-injection signal in T7.1.
 - Consequences: Context packing (top-K retrieval, compact summaries) is a hard requirement, not just an optimisation.
+
+## D-015 — Images: generated visuals first, Openverse CC0/PDM photos second (supersedes the image-source part of D-011)
+
+- Date: 2026-12-04
+- Status: Accepted (user direction: no Pexels; use a free source or an image derived from the post itself)
+- Context:
+  - Openverse (`GET https://api.openverse.org/v1/images/`) is free and works without an API key. A live anonymous response reported limits of 100 requests/min and 1,000/day, which are not documented. Registration is free and raises the limits.
+  - Openverse disclaims licence accuracy, and its terms ask apps to state that they use Openverse but are not endorsed by it. Wikimedia Commons metadata is free text and its rate limits are experimental.
+  - Licences: CC0 and the Public Domain Mark need no attribution. CC BY requires attribution in the post. The share-alike clause of CC BY-SA creates obligations if the image is adapted (unverified for crops).
+  - Sources: https://api.openverse.org/v1/schema/ , https://docs.openverse.org/terms_of_service.html , https://creativecommons.org/publicdomain/zero/1.0/deed.en , https://creativecommons.org/licenses/by-sa/4.0/deed.en
+- Decision:
+  1. **Primary:** a generated visual built from the post's own content: a deterministic SVG diagram or takeaway card rendered to PNG with resvg-py (D-011). It is always relevant, needs no API key, and is our own work (`license_code = 'original'`). Images attached to other creators' posts are never reused (plan.md §2.2).
+  2. **Secondary:** Openverse photos filtered to `license=cc0,pdm&category=photograph&mature=false`. The landing URL is stored, and the dashboard shows it so the reviewer can verify the licence before approving. Avoid images with identifiable people or logos, since publicity and trademark rights survive CC0.
+  3. **Excluded:** CC BY, BY-SA, NC and ND licences, and Wikimedia Commons. Revisit with a new decision if photo coverage is too thin.
+  4. The dashboard footer credits Openverse without implying endorsement.
+- Consequences: The `images.provider` check allows only `generated` and `openverse`, and `license_code` allows only `original`, `cc0` and `pdm`. Pexels and `PEXELS_API_KEY` are dropped from the plan, along with the Unsplash task (T6.3).
