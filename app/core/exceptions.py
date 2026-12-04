@@ -18,6 +18,12 @@ class AppError(Exception):
         self.user_message = user_message or self.default_user_message
 
 
+class ConfigurationError(AppError):
+    """Settings are missing or invalid. The message never contains secret values."""
+
+    default_user_message = "The application is not configured correctly."
+
+
 class UnsafeURLError(AppError):
     """An outbound URL failed SSRF / allowlist validation."""
 

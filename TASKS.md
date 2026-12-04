@@ -51,11 +51,11 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
   - `git init`. Rename `Plan.md` → `plan.md` and `claude.md` → `CLAUDE.md`. Both documents refer to each other by these names, and Linux CI runners are case-sensitive.
   - Done when: the repository is initialised and every cross-reference resolves.
   - 2026-12-04: `git init -b main`; both files renamed.
-- [/] **T0.2 — `.gitignore` and `.env.example`** · deps: T0.1
+- [x] **T0.2 — `.gitignore` and `.env.example`** · deps: T0.1
   - Ignore `.env*` (except `.env.example`), `__pycache__`, `.venv`, `.mypy_cache`, `.ruff_cache`, `.pytest_cache`, coverage output, local artefacts and `.streamlit/secrets.toml`.
   - `.env.example` lists only variables that code actually reads. Add each variable when the code that uses it lands (CLAUDE.md §3: no unused environment variables).
   - Done when: `git status` shows no secrets or caches.
-  - 2026-12-04: `.gitignore` done. `tests/test_repository_hygiene.py` checks via `git check-ignore` that secret files are ignored and `.env.example` is not. **Remaining:** `.env.example` is deliberately not created yet because no code reads any variable. It is created in T2.1.
+  - 2026-12-04: `.gitignore` done. `tests/test_repository_hygiene.py` checks via `git check-ignore` that secret files are ignored and `.env.example` is not. `.env.example` was added with T2.1 and lists only variables that `app/core/config.py` reads.
 - [x] **T0.3 — `pyproject.toml` and `uv.lock`** · deps: T0.1
   - Python `>=3.12`. Add runtime dependencies phase by phase, not all at once. Keep dev dependencies (`pytest`, `pytest-asyncio` if needed, `respx`, `coverage`, `ruff`, `mypy`) in a separate group.
   - Verify that LangGraph, LangChain-core, the Groq integration, Pydantic v2, the Supabase SDK and Streamlit are mutually compatible before pinning (plan §3).
@@ -120,9 +120,10 @@ Verify every external capability against official documentation. Don't invent AP
 
 ## Phase 2 — Foundation
 
-- [ ] **T2.1 — Core configuration** (`app/core/config.py`) · deps: T0.3
+- [x] **T2.1 — Core configuration** (`app/core/config.py`) · deps: T0.3
   - pydantic-settings, `SecretStr` for every key, a startup validation command that reports which features are configured without printing values, and settings grouped by feature so that missing optional credentials disable a feature instead of crashing the app.
   - Tests: missing required variable, missing optional variable (feature disabled), secrets absent from `repr`.
+  - 2026-12-04: pydantic-settings 2.16.4. Every credential is a `SecretStr` and optional, and missing credentials disable their feature. Format checks catch a publishable key used as the secret key, a non-postgres DB URL, a non-https Supabase URL and a non-`:free` OpenRouter model. `load_settings()` raises `ConfigurationError` with field names and reasons only; the input value and the pydantic cause are dropped so secrets can't leak. `scripts/check_config.py` reports feature status. 11 tests, 100% coverage. Live check: Groq key valid (D-014).
 - [ ] **T2.2 — Structured JSON logging** (`app/core/logging.py`) · deps: T2.1
   - JSON formatter, correlation and execution IDs via `contextvars`, and a redaction filter for tokens and keys.
   - Tests: output is valid JSON, secrets are redacted, the correlation ID propagates.
@@ -449,8 +450,8 @@ Integrations without credentials are implemented against their real interface, m
 | Item | Needed by | Status |
 |---|---|---|
 | GitHub repository (public or private; affects Actions minutes and the 60-day schedule rule) | T0.5, Phase 10 | Done: `Frogdmonk/LinkedIn-automation`, default branch `main` |
-| Supabase project + `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (`sb_secret_…`), session-pooler `SUPABASE_DB_URL` (D-006) | T2.8+ | Pending |
-| `GROQ_API_KEY`, `GROQ_MODEL` | T3.2 | Pending |
+| Supabase project + `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (`sb_secret_…`), session-pooler `SUPABASE_DB_URL` (D-006) | T2.8+ | Partial: `SUPABASE_URL` is set; still need `SUPABASE_SECRET_KEY` and `SUPABASE_DB_URL` |
+| `GROQ_API_KEY`, `GROQ_MODEL` | T3.2 | Done: in local `.env` and verified live (D-014). Rotate it, because it was pasted in chat, then add it as an Actions secret in Phase 10 |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | T3.3 | Pending |
 | `PEXELS_API_KEY` | T6.2 | Pending |
 | `UNSPLASH_ACCESS_KEY` (optional) | T6.3 | Pending |

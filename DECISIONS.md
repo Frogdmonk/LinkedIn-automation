@@ -199,3 +199,11 @@ The external facts behind these decisions were checked against official document
   - **Token expiry.** No refresh tokens means the user re-authorizes at least every 60 days. Settings and the health check warn 7 days before expiry.
   - **Version sunset.** The health check warns when the pinned `LinkedIn-Version` is within 60 days of sunset.
 - Consequences: The manual copy-and-download path (T9.5) is a full production path, used whenever the token has expired or API access is unavailable.
+
+## D-014 — Groq free-plan limits verified; per-request token ceiling
+
+- Date: 2026-12-04
+- Status: Accepted
+- Context: A live call to Groq with the project key returned these response headers for `openai/gpt-oss-120b`: `x-ratelimit-limit-requests: 1000` (per day) and `x-ratelimit-limit-tokens: 8000` (per minute). This resolves the "unverified" free-plan item in D-008. `GET /models` lists `openai/gpt-oss-120b`, `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` as active, each with a 131,072-token context window. The `meta-llama/llama-prompt-guard-2-*` classifiers are also available.
+- Decision: The limit is 8K tokens per minute, and input and output both count toward it. The gateway therefore enforces a per-request ceiling of 6,000 tokens (prompt plus `max_tokens`) by default, and paces calls using the `x-ratelimit-remaining-tokens` header. Research briefs are built to fit within that ceiling, not within the context window. Prompt Guard is evaluated as an extra prompt-injection signal in T7.1.
+- Consequences: Context packing (top-K retrieval, compact summaries) is a hard requirement, not just an optimisation.
