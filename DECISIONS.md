@@ -286,3 +286,31 @@ The external facts behind these decisions were checked against official document
   - Cross-process resume is now verified against real Postgres (`tests/integration/test_workflow_postgres.py`), closing the D-007 open point.
   - The graph cannot produce a live draft until Phases 6–7 provide the topic, brief, writer, validator, originality, image and draft-store services. The research-context and pattern-selector services already exist.
   - Concurrent runs of the same slot are prevented by GitHub Actions concurrency groups (Phase 10), not by the database.
+
+## D-019 — Image engine: planned diagrams, measured text, bundled fonts, Openverse by short phrases
+
+- Date: 2026-12-04
+- Status: Accepted (implements D-011 and D-015)
+- Context:
+  - Generated visuals are the primary image (D-015) and must be technically exact with no clipped labels (plan.md §9).
+  - LinkedIn needs PNG/JPG, so SVG must be rasterised identically on Windows, GitHub runners and Streamlit Cloud.
+  - Live checks (2026-12-04):
+    - Openverse CC0/PDM search returned nothing for long phrases ("server rack data center") but 240 or more results for short nouns ("data center").
+    - Models emit Unicode non-breaking hyphens (U+2011).
+    - Pillow-measured widths came within about 1% of resvg's rendering.
+- Decision:
+  1. **Fonts.** IBM Plex Sans Regular and Bold, static TTFs from IBM's official repository with the OFL licence, are bundled in `app/images/fonts/`. Google Fonts ships only a variable font, and Pillow and resvg may handle variable weights differently, which would break measurement parity. resvg loads only these files (`skip_system_fonts=True`).
+  2. **Text fitting** (`app/images/text.py`).
+     - Text is measured with Pillow plus a 3% margin.
+     - Word wrap prefers a smaller font size over breaking words. Only at the minimum size are words broken, then text truncated with an ellipsis.
+     - Each text group shares one font size.
+     - Unicode hyphen and space variants are normalised to ASCII. Glyphs outside the font (emoji) are dropped.
+  3. **Templates.** Takeaway card, pipeline and comparison, at 1200x627 with a neutral palette. The output is escaped XML with no scripts or external references. A malformed comparison degrades to a card.
+  4. **Visual planner.** One non-essential, low-effort LLM call per post produces the template, labels, `prefer_photo` and 3–5 short stock phrases. It must not add facts beyond the post.
+  5. **Openverse.** The first three phrases are searched. Results that are not CC0/PDM, are mature, are narrower than 800px, or show people or brands are dropped. Relevance is the token overlap between phrases and the title plus tags.
+  6. **Validation.**
+     - Diagrams: well-formed SVG at the right size, and they render.
+     - Photos: an SSRF-safe https fetch capped at 8 MB; the format decoded from the header; at least 800px wide; LinkedIn's pixel limit; aspect ratio 1.0–2.6.
+     - Photo verdicts are memoised per URL.
+  7. **Fallback.** A deterministic takeaway card (no LLM, no network) means every draft always has a valid image.
+- Consequences: Storing up to N alternative candidates per post in `image_candidates` happens when a post exists, so it moves to the DraftStore (T7.9) and the dashboard's "change image" action (T8.4). Live T6.8 run: every sample topic got a valid visual. The planner chose diagrams over photos each time, and each topic had 28–52 relevant Openverse alternatives.

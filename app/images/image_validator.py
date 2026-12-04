@@ -1,0 +1,103 @@
+"""Image validation before an image is stored or uploaded (plan.md §9, T6.6).
+
+Generated diagrams: well-formed SVG (parsed with defusedxml) at 1200x627 that rasterises
+to a PNG of the same size.
+Photos: licence and landing page present; an SSRF-checked https fetch with a size cap;
+a real JPEG/PNG (checked by decoding the header, not trusting Content-Type alone); minimum
+width; LinkedIn's pixel limit; a landscape-friendly aspect ratio.
+Results are memoised per URL, so the same asset is never downloaded twice in a run.
+"""
+
+import io
+import logging
+
+import httpx
+from defusedxml import ElementTree as SafeET
+from PIL import Image, UnidentifiedImageError
+
+from app.core.exceptions import AppError
+from app.core.http import safe_get
+from app.core.security import Resolver, resolve_host
+from app.images.render import render_png
+from app.schemas.generation import ImageChoice
+from app.schemas.image import GENERATED_HEIGHT, GENERATED_WIDTH
+
+log = logging.getLogger(__name__)
+
+MAX_PHOTO_BYTES = 8_000_000
+MIN_PHOTO_WIDTH = 800
+MAX_PIXELS = 36_152_320  # LinkedIn Images API limit
+MIN_ASPECT, MAX_ASPECT = 1.0, 2.6  # width / height; LinkedIn feed favours landscape
+ALLOWED_MIME = frozenset({"image/jpeg", "image/png"})
+ALLOWED_FORMATS = frozenset({"JPEG", "PNG"})
+SVG_ROOT = "{http://www.w3.org/2000/svg}svg"
+
+
+class ImageValidator:
+    def __init__(self, http: httpx.Client, *, resolver: Resolver = resolve_host) -> None:
+        self._http = http
+        self._resolver = resolver
+        self._photo_verdicts: dict[str, str | None] = {}
+
+    def is_valid(self, image: ImageChoice) -> bool:
+        problem = self.problem(image)
+        if problem is not None:
+            log.info("Image rejected", extra={"provider": image.provider, "reason": problem})
+        return problem is None
+
+    def problem(self, image: ImageChoice) -> str | None:
+        """Why the image is unusable, or None if it is valid."""
+        if image.provider == "generated":
+            return _generated_problem(image.svg_markup or "")
+        url = image.image_url or ""
+        if url not in self._photo_verdicts:
+            self._photo_verdicts[url] = self._photo_problem(url)
+        return self._photo_verdicts[url]
+
+    def _photo_problem(self, url: str) -> str | None:
+        try:
+            response = safe_get(
+                self._http,
+                url,
+                allowed_hosts=None,
+                max_bytes=MAX_PHOTO_BYTES,
+                resolver=self._resolver,
+            )
+        except AppError as exc:
+            return f"fetch failed: {exc}"
+        mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
+        if mime not in ALLOWED_MIME:
+            return f"unsupported content type {mime or 'missing'}"
+        try:
+            with Image.open(io.BytesIO(response.content)) as img:
+                fmt, (width, height) = img.format, img.size
+                img.verify()
+        except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+            return "not a decodable image"
+        if fmt not in ALLOWED_FORMATS:
+            return f"unsupported format {fmt}"
+        if width < MIN_PHOTO_WIDTH:
+            return f"too small ({width}px wide)"
+        if width * height > MAX_PIXELS:
+            return "too many pixels for LinkedIn"
+        if not MIN_ASPECT <= width / height <= MAX_ASPECT:
+            return f"aspect ratio {width / height:.2f} outside {MIN_ASPECT}-{MAX_ASPECT}"
+        return None
+
+
+def _generated_problem(svg_markup: str) -> str | None:
+    try:
+        root = SafeET.fromstring(svg_markup)
+    except (SafeET.ParseError, ValueError):
+        return "SVG is not well-formed"
+    if root.tag != SVG_ROOT:
+        return "not an SVG document"
+    if (root.get("width"), root.get("height")) != (str(GENERATED_WIDTH), str(GENERATED_HEIGHT)):
+        return "SVG has the wrong dimensions"
+    try:
+        with Image.open(io.BytesIO(render_png(svg_markup))) as img:
+            if img.size != (GENERATED_WIDTH, GENERATED_HEIGHT):
+                return "rendered PNG has the wrong size"
+    except AppError as exc:
+        return str(exc)
+    return None

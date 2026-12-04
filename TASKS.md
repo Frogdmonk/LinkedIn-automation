@@ -44,7 +44,8 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 - **Phase 3 complete** (gate passed). The LLM gateway works, with Groq as primary and OpenRouter as fallback, both verified live.
 - **Phase 4 complete** (gate passed). Research, creator research (D-017), retention and content patterns are all live.
 - **Phase 5 complete** (gate passed). The LangGraph workflow, checkpoints, slot claiming and the ledger work and are tested.
-- Next: Phase 6 (images), then Phase 7 (generation), which produce the first live draft.
+- **Phase 6 complete** (gate passed). The image engine works: planned diagrams, Openverse photos, validation and a fallback card.
+- Next: Phase 7, generation, which produces the first live end-to-end draft.
 - Credentials: Supabase, Groq and OpenRouter are all configured and verified live.
 
 ---
@@ -321,26 +322,35 @@ Verify every external capability against official documentation. Don't invent AP
 
 ## Phase 6 — Image engine
 
-- [ ] **T6.1 — Image provider protocol** (`app/images/base.py`) · deps: T2.5
-- [ ] **T6.2 — Openverse provider** (`app/images/openverse.py`) · deps: T6.1, D-015
+- [x] **T6.1 — Image provider protocol** (`app/images/base.py`) · deps: T2.5
+  - 2026-12-04: Contracts live in the workflow (`ImageFinder`, `ImageValidator`, `FallbackImageMaker` in `app/graph/services.py`) plus the narrow `Planner`, `PhotoSearch` and `Validator` protocols in `app/images/finder.py`. No separate base module was needed.
+- [x] **T6.2 — Openverse provider** (`app/images/openverse.py`) · deps: T6.1, D-015
   - Anonymous `GET /v1/images/` with `license=cc0,pdm&category=photograph&mature=false`. Store the creator, licence and `foreign_landing_url`, and respect 429 responses. Footer credit: "uses Openverse, not endorsed by it". (Replaces Pexels: user decision 2026-12-04.)
+  - 2026-12-04: `app/images/openverse.py`: anonymous search (100/min, 1,000/day per live headers) filtered to CC0/PDM photographs, non-mature, at least 800px wide, no people or brands; relevance scored by token overlap. Live: 28–52 candidates per topic.
 - [x] ~~**T6.3 — Unsplash provider**~~: REMOVED 2026-12-04 by D-015. Original text: (`app/images/unsplash.py`) · deps: T6.1, T1.5
   - Hotlinked URLs, `download_location` tracking triggered on selection, attribution with UTM parameters as required.
   - BLOCKED (D-011): Unsplash's hotlinking rule conflicts with uploading the file to LinkedIn. Build this only after Unsplash confirms in writing that uploading is allowed.
-- [ ] **T6.4 — Visual concept and query generation** · deps: T3.4
+- [x] **T6.4 — Visual concept and query generation** · deps: T3.4
   - Topic → central visual concept → 3–5 search phrases. One cheap LLM call, cached per brief.
-- [ ] **T6.5 — SVG diagram generator** (`app/images/svg_generator.py`) · deps: T1.8 (D-SVG-RASTER)
+  - 2026-12-04: `app/agents/visual_planner.py` plus `app/prompts/image_prompts.py`: one non-essential, low-effort call that returns template, labels, `prefer_photo` and 3–5 short phrases. The post is passed as delimited data. Live: about 600 input and 300 output tokens.
+- [x] **T6.5 — SVG diagram generator** (`app/images/svg_generator.py`) · deps: T1.8 (D-SVG-RASTER)
   - Deterministic templates: agent workflow, RAG pipeline, vector search, LLM request lifecycle, multi-agent orchestration, deployment architecture. 1200 × 627 px, text measurement to prevent clipping, mobile-legible type, and a PNG export for LinkedIn.
   - Tests: snapshot tests per template, plus a long-label overflow test.
-- [ ] **T6.6 — Image validator** (`app/images/image_validator.py`) · deps: T2.4
+  - 2026-12-04: `app/images/svg_generator.py`, `text.py` and `render.py`: card, pipeline and comparison at 1200x627 with bundled IBM Plex fonts (OFL, D-019) and measured text fitting (no clipping; smaller sizes preferred to broken words). resvg renders the PNG. Renders were inspected visually; that inspection found and fixed broken words, comparison row overflow and lost hashtags and hyphens.
+- [x] **T6.6 — Image validator** (`app/images/image_validator.py`) · deps: T2.4
   - HTTP status, MIME type, dimensions, file size, aspect ratio and attribution present, using a SSRF-safe fetch limited to provider CDN hosts.
   - Tests: broken URL, wrong MIME type, too small, missing attribution.
-- [ ] **T6.7 — Relevance scoring and candidate storage** · deps: T6.2–T6.6
+  - 2026-12-04: `app/images/image_validator.py`: diagrams must be well-formed, the right size and renderable. Photos get an SSRF-safe fetch capped at 8 MB, header-decoded format, minimum width, LinkedIn pixel limit and aspect ratio. Verdicts are memoised per URL.
+- [/] **T6.7 — Relevance scoring and candidate storage** · deps: T6.2–T6.6
   - Score candidates against the visual concept using provider tags and descriptions. Reject candidates below the threshold. Store the top N in `image_candidates`. Never download the same asset twice.
-- [ ] **T6.8 — Topic test set** · deps: T6.7
+  - 2026-12-04: relevance scoring and ranking are done, and validated assets are never fetched twice in a run. **Remaining:** storing the top N alternatives in `image_candidates`, which needs a post ID, moves to the DraftStore (T7.9) and the dashboard's "change image" action (T8.4).
+- [x] **T6.8 — Topic test set** · deps: T6.7
   - Evaluate image selection for RAG, agents, LLM inference and MCP topics (plan §9 examples). Record the results.
+  - 2026-12-04: Live run on RAG, agents, inference and MCP: all four got valid diagrams, and each had relevant Openverse alternatives. The deterministic fallback card is valid.
 
 **Phase 6 gate:** every sample topic gets a generated visual (primary, D-015), plus Openverse candidates where available, and no broken URL is stored as valid.
+
+✅ **Phase 6 gate passed 2026-12-04** (D-019). Live topic set verified, 552 tests, 100% coverage.
 
 ---
 

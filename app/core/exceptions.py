@@ -103,6 +103,12 @@ class FetchRateLimitedError(FetchError):
         self.retry_after = retry_after
 
 
+class ImageRenderError(AppError):
+    """A generated diagram could not be rasterised."""
+
+    default_user_message = "The image could not be rendered."
+
+
 class UnsafeURLError(AppError):
     """An outbound URL failed SSRF / allowlist validation."""
 
