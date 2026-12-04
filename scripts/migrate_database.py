@@ -20,6 +20,7 @@ from app.database.migrator import (
     migration_lock,
     plan_migrations,
 )
+from app.graph.checkpoint import setup_checkpointer
 
 log = logging.getLogger("scripts.migrate_database")
 
@@ -57,6 +58,10 @@ def main(argv: list[str] | None = None) -> int:
                 if not args.dry_run:
                     apply_migrations(conn, pending)
                     log.info("Migrations applied", extra={"count": len(pending)})
+                    # Under the same advisory lock: LangGraph setup() must never run
+                    # concurrently (langgraph#9941).
+                    setup_checkpointer(settings.supabase_db_url.get_secret_value())
+                    log.info("Checkpointer schema ready")
         except AppError as exc:
             log.error("Migration run failed: %s", exc)
             return 1

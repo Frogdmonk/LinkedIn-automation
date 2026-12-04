@@ -10,7 +10,10 @@ including the password (incident 2026-12-04). Connection failures are therefore 
 with only the error class and SQLSTATE, never the driver's message.
 """
 
+from typing import Any
+
 import psycopg
+from psycopg.rows import dict_row
 from supabase import Client, create_client
 
 from app.core.config import Settings
@@ -28,7 +31,9 @@ def create_supabase_client(settings: Settings) -> Client:
     )
 
 
-def connect_postgres(dsn: str, *, autocommit: bool = False) -> psycopg.Connection:
+def connect_postgres(
+    dsn: str, *, autocommit: bool = False, dict_rows: bool = False
+) -> psycopg.Connection[Any]:
     """Open a pooler-safe psycopg connection.
 
     Prepared statements are disabled (`prepare_threshold=None`) because the Supabase shared
@@ -38,6 +43,14 @@ def connect_postgres(dsn: str, *, autocommit: bool = False) -> psycopg.Connectio
         DatabaseUnavailableError: on any connection failure, with a secret-free message.
     """
     try:
+        if dict_rows:  # required by the LangGraph PostgresSaver
+            return psycopg.connect(
+                dsn,
+                autocommit=autocommit,
+                prepare_threshold=None,
+                connect_timeout=CONNECT_TIMEOUT_SECONDS,
+                row_factory=dict_row,
+            )
         return psycopg.connect(
             dsn,
             autocommit=autocommit,

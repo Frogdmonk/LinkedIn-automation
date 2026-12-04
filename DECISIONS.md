@@ -260,3 +260,29 @@ The external facts behind these decisions were checked against official document
   - Posts are never republished.
   - Retention: platform posts are re-collected every run. Purging old ones (also needed to honour upstream deletions, per the Bluesky guidelines) is tracked in T4.13.
   - Live run (2026-12-04): 323 candidates, 20 creators (Bluesky and dev.to), top 10 stored, LLM classification active, no errors.
+
+## D-018 — Workflow state as validated JSON; checkpoints in a private schema; service contracts
+
+- Date: 2026-12-04
+- Status: Accepted (refines D-007)
+- Context: D-007 planned a TypedDict holding Pydantic models. Checkpointers serialise state, and deserialising arbitrary Python classes from storage is a known risk surface. LangGraph's `PostgresSaver.setup()` creates tables in the connection's schema, which is Supabase's REST-exposed `public` schema by default and would be writable without RLS. Phase 5 also has to orchestrate services that later phases implement.
+- Decision:
+  1. **State and nodes.**
+     - `GenerationState` holds `model_dump(mode="json")` values. Each node re-validates its inputs with `load()`, so checkpoints are plain JSON.
+     - Nodes are thin adapters over 12 injected service contracts (`app/graph/services.py`). 13 nodes: the plan's 12 plus `mark_failed`, which records why attempt limits were exhausted.
+  2. **Bounds.**
+     - Up to 2 brief rebuilds and 3 drafts per brief.
+     - `recursion_limit` 40, against a LangGraph default of 10,007.
+     - Exceeding a limit ends the run as `failed`, with a dead letter.
+  3. **Checkpoints.**
+     - Tables live in the private `langgraph` schema (migration 0006), with access revoked from the public roles and RLS enabled.
+     - Connections use `autocommit`, `dict_row` and `prepare_threshold=None`.
+     - `setup()` runs only inside the migration script's advisory lock.
+  4. **Idempotency.**
+     - Thread ID `post-<date>-<slot>`.
+     - `claim_generation_slot` runs after the ledger row exists (FK). A completed slot is skipped, a failed slot gets a fresh thread (`delete_thread`), and an in-progress slot resumes its checkpoint.
+     - A running brief is `researching`: the schema requires a topic for `generating` and `completed`, and the DraftStore records the topic (Phase 7).
+- Consequences:
+  - Cross-process resume is now verified against real Postgres (`tests/integration/test_workflow_postgres.py`), closing the D-007 open point.
+  - The graph cannot produce a live draft until Phases 6–7 provide the topic, brief, writer, validator, originality, image and draft-store services. The research-context and pattern-selector services already exist.
+  - Concurrent runs of the same slot are prevented by GitHub Actions concurrency groups (Phase 10), not by the database.

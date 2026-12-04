@@ -54,7 +54,7 @@ A human reviews, edits and approves each draft in a Streamlit dashboard. Publish
 | Research | `app/research/` | topic providers ✅ (GitHub, Hugging Face, arXiv, RSS), creator research ✅ (Bluesky, dev.to: 20 creators, top 10 posts in 48h), engagement-v1 scoring ✅, research ranking ✅, full-text-search retrieval ✅ (D-009, D-012, D-017) |
 | Agents | `app/agents/` | creator discovery, research ingestion, engagement intelligence, content intelligence, content generation |
 | Images | `app/images/` | generated SVG → PNG visuals (primary), Openverse CC0/PDM search, relevance scoring, validation (D-011, D-015) |
-| Orchestration | `app/graph/` | typed LangGraph state, nodes, routing, compiled workflow (D-007) |
+| Orchestration | `app/graph/` | typed state ✅, 13 nodes over 12 service contracts ✅, bounded routing ✅, Postgres checkpoints in a private schema ✅, slot runner and ledger ✅ (D-007, D-018) |
 | Publishing | `app/publishing/` | LinkedIn OAuth, image upload, post creation, publishing service (D-013) |
 | Services | `app/services/` | approval, content, research and scheduling use-cases called by the UI and the scripts |
 | UI | `app/dashboard/` | Streamlit pages: presentation only, every action calls a service |

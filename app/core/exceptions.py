@@ -109,6 +109,13 @@ class UnsafeURLError(AppError):
     default_user_message = "The URL is not allowed."
 
 
+class WorkflowStateError(AppError):
+    """A workflow operation does not fit the thread's current state (e.g. resuming a
+    thread that is not awaiting approval)."""
+
+    default_user_message = "This post is not waiting for a decision."
+
+
 class InvalidStatusTransitionError(AppError):
     """A post status change that the lifecycle rules forbid."""
 

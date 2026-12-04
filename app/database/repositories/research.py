@@ -10,6 +10,7 @@ from supabase import Client
 
 from app.core.hashing import canonicalize_url, content_hash, normalized_text_hash
 from app.database.repositories.base import MAX_PAGE_SIZE, execute
+from app.schemas.generation import ContextSource
 from app.schemas.research import (
     AnalysisPost,
     ResearchPostHit,
@@ -132,6 +133,28 @@ class ResearchRepository:
             .update({"content_features": features})
             .eq("id", str(post_id))
         )
+
+    def top_sources(self, since: datetime, *, limit: int = 12) -> list[ContextSource]:
+        """Highest research-score sources published since `since` (generation context)."""
+        response = execute(
+            self._client.table("research_sources")
+            .select("id,source_title,source_url,summary,topic,research_score,publication_date")
+            .gte("publication_date", since.isoformat())
+            .order("research_score", desc=True, nullsfirst=False)
+            .limit(max(1, min(limit, MAX_PAGE_SIZE)))
+        )
+        return [
+            ContextSource(
+                id=row["id"],
+                title=row["source_title"] or row["source_url"],
+                url=row["source_url"],
+                summary=row["summary"],
+                topic=row["topic"],
+                research_score=row["research_score"],
+                publication_date=row["publication_date"],
+            )
+            for row in response.data
+        ]
 
     def purge_platform_posts(self, older_than: datetime) -> int:
         """Delete public-API posts whose metrics were last refreshed before `older_than`.

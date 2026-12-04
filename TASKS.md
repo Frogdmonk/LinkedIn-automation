@@ -43,7 +43,8 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 - **Phase 2 complete** (gate passed). The schema is live on Supabase, with repositories for research, creators and usage.
 - **Phase 3 complete** (gate passed). The LLM gateway works, with Groq as primary and OpenRouter as fallback, both verified live.
 - **Phase 4 complete** (gate passed). Research, creator research (D-017), retention and content patterns are all live.
-- Phase 5 in progress: the LangGraph workflow.
+- **Phase 5 complete** (gate passed). The LangGraph workflow, checkpoints, slot claiming and the ledger work and are tested.
+- Next: Phase 6 (images), then Phase 7 (generation), which produce the first live draft.
 - Credentials: Supabase, Groq and OpenRouter are all configured and verified live.
 
 ---
@@ -293,20 +294,28 @@ Verify every external capability against official documentation. Don't invent AP
 
 ## Phase 5 — LangGraph workflow
 
-- [ ] **T5.1 — Typed state** (`app/graph/state.py`) · deps: T2.5
+- [x] **T5.1 — Typed state** (`app/graph/state.py`) · deps: T2.5
   - Explicit models for run, slot, brief, draft, validation results, image, retry counters and errors. No loose dictionaries.
-- [ ] **T5.2 — Nodes** (`app/graph/nodes.py`) · deps: T5.1, Phases 3, 4, 6 and 7 components
+  - 2026-12-04: `app/graph/state.py`: TypedDict of validated-JSON values (D-018), with `dump()` and `load()`. Domain models are in `app/schemas/generation.py`, with guard rails: a factual topic needs sources, 3–5 hashtags, image provider and licence rules, an approval needs its record, and "published" needs an external ID.
+- [x] **T5.2 — Nodes** (`app/graph/nodes.py`) · deps: T5.1, Phases 3, 4, 6 and 7 components
   - The twelve nodes from plan §7. Each one is a thin adapter calling a service and is unit-tested in isolation with a fake gateway.
-- [ ] **T5.3 — Routing** (`app/graph/routing.py`) · deps: T5.2
+  - 2026-12-04: `app/graph/nodes.py`: 13 thin nodes over 12 injected contracts (`app/graph/services.py`). Implemented now: `RepositoryContextLoader` (top 12 sources from 7 days, 14 days of topic history, the other slot's topic) and `RepositoryPatternSelector` (never suggests personal experience; no statistics patterns for opinion briefs). The rest arrive in Phases 6, 7 and 9.
+- [x] **T5.3 — Routing** (`app/graph/routing.py`) · deps: T5.2
   - Factuality fail → back to `prepare_research_brief`. Originality fail → regenerate with a new angle. Image fail → Unsplash → SVG fallback. All pass → `save_draft`. Every loop has a counter and cap.
-- [ ] **T5.4 — Workflow assembly** (`app/graph/workflow.py`) · deps: T5.3, T2.8
+  - 2026-12-04: `app/graph/routing.py`: factual issues rebuild the brief, quality or originality issues regenerate the draft, and caps route to `mark_failed`. Approval goes to publish; rejection ends the run.
+- [x] **T5.4 — Workflow assembly** (`app/graph/workflow.py`) · deps: T5.3, T2.8
   - Postgres checkpointer (no in-memory state in production), step limit, maximum LLM calls per run, maximum duration, and `interrupt` before publication.
-- [ ] **T5.5 — Execution ledger integration** · deps: T5.4, T2.10
+  - 2026-12-04: `app/graph/workflow.py`: `start()` (new / continue after crash / no-op if paused or done), `resume()`, `reset()` and `outcome()`. `app/graph/checkpoint.py`: PostgresSaver in the private `langgraph` schema with RLS (migration 0006), set up from the migration script under its lock.
+- [x] **T5.5 — Execution ledger integration** · deps: T5.4, T2.10
   - Write `workflow_runs` rows (ID, workflow, stage, timestamps, provider, tokens, failure reason, final status) and dead-letter unrecoverable runs.
-- [ ] **T5.6 — Graph tests** · deps: T5.4
+  - 2026-12-04: `claim_generation_slot` RPC plus `GenerationRepository` and `WorkflowRunRepository` (ledger with token totals from `llm_usage`, bounded failure text, dead letters). `run_generation_slot` runs the ledger first, then the claim, then the workflow, recording the outcome on the brief and in the ledger.
+- [x] **T5.6 — Graph tests** · deps: T5.4
   - Success path, factuality retry, originality retry, image fallback, retry cap reached → failed and recorded, crash mid-run → resume from checkpoint, approval interrupt holds.
+  - 2026-12-04: 15 workflow tests with the in-memory saver (success, approve/reject, every retry route and cap, image fallback, crash resume, duplicate start, step limit, publish failure), 13 runner and context tests, and live Postgres tests: cross-process resume, RLS on checkpoint tables, the slot-claim lifecycle and the ledger. The live tests caught two real bugs, both fixed: the claim must follow the ledger row (FK), and a running brief must be `researching`. 507 tests, 100% coverage.
 
 **Phase 5 gate:** all graph tests green. A full run against a test database with the fake gateway produces a `pending_review` draft and a complete ledger row.
+
+✅ **Phase 5 gate passed 2026-12-04** (D-018): all graph tests green; a full run with fake services pauses for approval with a ledger row; cross-process resume verified on real Postgres. The first live draft needs the Phase 6–7 services.
 
 ---
 
