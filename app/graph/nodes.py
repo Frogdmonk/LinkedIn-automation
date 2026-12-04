@@ -55,11 +55,12 @@ class GenerationNodes:
             load(state, "research", ResearchContext),
             state.get("feedback", []),
         )
+        # The feedback stays in state: unsupported claims usually come from the writer, so
+        # the next draft must see them too.
         return {
             "brief": dump(brief),
             "brief_attempts": state.get("brief_attempts", 0) + 1,
             "draft_attempts": 0,  # a new brief gets a fresh set of draft attempts
-            "feedback": [],
         }
 
     def analyze_content_patterns(self, state: GenerationState) -> GenerationState:

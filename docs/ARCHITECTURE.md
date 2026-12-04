@@ -52,11 +52,11 @@ A human reviews, edits and approves each draft in a Streamlit dashboard. Publish
 | Data access | `app/database/` | pooler-safe connection ✅, checksummed migrations ✅, initial schema ✅, repositories, RPC definitions |
 | LLM | `app/llm/` | provider-independent gateway ✅ (Groq primary, OpenRouter `:free` fallback), budgets ✅, usage ledger ✅, model health check ✅ (D-008, D-016) |
 | Research | `app/research/` | topic providers ✅ (GitHub, Hugging Face, arXiv, RSS), creator research ✅ (Bluesky, dev.to: 20 creators, top 10 posts in 48h), engagement-v1 scoring ✅, research ranking ✅, full-text-search retrieval ✅ (D-009, D-012, D-017) |
-| Agents | `app/agents/` | creator discovery, research ingestion, engagement intelligence, content intelligence, content generation |
+| Agents | `app/agents/` | creator discovery, research ingestion, engagement intelligence, content intelligence ✅, content generation ✅ (topic, brief, writer), post judge ✅, visual planner ✅ (D-021) |
 | Images | `app/images/` | LLM design spec → deterministic SVG in ten formats and three canvases (portrait default) → quality gate with correction → 2× PNG ✅ (primary), Openverse CC0/PDM search ✅, validation ✅, deterministic fallback ✅ (D-011, D-015, D-019, D-020) |
 | Orchestration | `app/graph/` | typed state ✅, 13 nodes over 12 service contracts ✅, bounded routing ✅, Postgres checkpoints in a private schema ✅, slot runner and ledger ✅ (D-007, D-018) |
 | Publishing | `app/publishing/` | LinkedIn OAuth, image upload, post creation, publishing service (D-013) |
-| Services | `app/services/` | approval, content, research and scheduling use-cases called by the UI and the scripts |
+| Services | `app/services/` | content service and DraftStore ✅, post validation ✅, originality ✅, diversity ledger ✅, evaluation harness ✅, research ✅; approval and scheduling use-cases (Phase 8) |
 | UI | `app/dashboard/` | Streamlit pages: presentation only, every action calls a service |
 
 Dependency direction: `dashboard → services → (graph, agents, publishing) → (llm, research, images) → (database, schemas, core)`. Lower layers never import higher ones.
@@ -71,6 +71,8 @@ flowchart TD
     D --> E[generate_linkedin_post]
     E --> F{validate_post<br/>factuality + quality}
     F -- unsupported claims --> C
+    F -- unsupported claims, brief cap reached --> E
+    F -- quality issues --> E
     F -- ok --> G{check_originality}
     G -- too similar --> E
     G -- ok --> H[discover_relevant_image]
@@ -88,10 +90,19 @@ flowchart TD
 - **Persistence:** the Postgres checkpointer through a psycopg connection we create (`prepare_threshold=None`, session pooler). `thread_id = post-{date}-{slot}`.
 - **Approval:** the scheduled job stops at the interrupt. A Publish click in the dashboard resumes the same thread with `Command(resume=…)`. The resumed node re-runs, so everything before `interrupt()` is idempotent.
 - **Slot idempotency:** before the graph starts, an RPC claims the `(generation_date, slot)` row, which has a unique constraint. A rerun resumes the existing thread or exits. The evening job never creates a morning post.
+- **Generation services (Phase 7, D-021):**
+  - **Topic:** the format rotates deterministically per slot. One LLM call picks the topic, angle and cited sources (by index). A deterministic overlap check rejects repeats of today's other post or recent topics. With no valid evidence, the post becomes explicitly opinion-only.
+  - **Brief:** facts with source IDs, inferences and opinions, kept separate.
+  - **Writer:** cites brief facts by index; source IDs are derived from them, never generated.
+  - **Validation:** deterministic hard checks (grounded numbers, no fabricated first-person experience, writing rules), then an LLM judge that maps factual claims to brief items and scores the plan.md §10 rubric (minimum 80).
+  - **Originality:** word-5-gram overlap with cited sources and recent posts.
+  - **Persistence:** `save_generated_draft` writes everything in one transaction.
+  - **Feedback:** the validator's issues reach the next brief *and* the next draft.
+- **Generation date:** the date in `CONTENT_TIMEZONE` (IST), so the 08:00 and 18:00 IST runs share one date.
 
 ## 5. Data and integrity rules
 
-- All writes that must be atomic (claim slot, approve, invalidate on edit, start and finish publish) are Postgres functions called by RPC (D-006).
+- All writes that must be atomic (claim slot ✅, save draft ✅, approve, invalidate on edit, start and finish publish) are Postgres functions called by RPC (D-006).
 - Approvals store the version, text hash and image ID. Any edit creates a new version and invalidates the approval. Approval history is append-only.
 - Research records carry provenance (source URL, collection method and time, permission status, retrieval status). Unavailable engagement metrics are `NULL`, never estimated.
 - Deduplication order: source ID → canonical URL ✅ → content hash ✅ → normalised-text hash ✅, backed by unique constraints.
@@ -110,7 +121,7 @@ flowchart TD
 | Threat | Control |
 |---|---|
 | SSRF through imported URLs or feeds | `validate_outbound_url` ✅: https only, no credentials, host allowlists, every resolved address must be public. Redirects are re-validated in the HTTP layer. |
-| Prompt injection from research content | External text is delimited as data, LLM calls have no tools, outputs are schema-validated before any side effect, and publishing sits behind a separate permission check. |
+| Prompt injection from research content | External text is delimited as data, LLM calls have no tools, outputs are schema-validated before any side effect, models cite sources and facts by index only (code maps indices to stored IDs and drops invented ones), and publishing sits behind a separate permission check. |
 | Unauthorised publishing | Dashboard login plus allowlist, re-checked in services. Publishing requires a valid approval hash and an explicit click (D-004, D-010). |
 | Secret leakage | Secrets live in environment variables or secret stores and are held as `SecretStr`. A log redaction filter strips them. Artifacts contain no content. The secret-file ignore test ✅ guards against commits. |
 | Duplicate or uncertain publishing | Idempotency key per attempt, unique `external_post_id`, and reconciliation before any retry. |

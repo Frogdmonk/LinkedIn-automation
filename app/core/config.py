@@ -13,8 +13,10 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Self
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
+    Field,
     HttpUrl,
     PositiveFloat,
     PositiveInt,
@@ -99,6 +101,17 @@ class Settings(BaseSettings):
     # Optional. GitHub Actions provides GITHUB_TOKEN, which raises search limits to 30/min.
     github_token: SecretStr | None = None
 
+    # Content generation (Phase 7). Slots are scheduled at 08:00 and 18:00 IST (plan.md §14),
+    # so the generation date is the date in this timezone.
+    content_timezone: str = "Asia/Kolkata"
+    # Topics, formats, hooks and structures are not repeated within this window (plan.md §10).
+    content_diversity_days: PositiveInt = 14
+    quality_min_score: float = Field(default=80.0, ge=0, le=100)  # plan.md §10
+    # D-SIMILARITY: a draft fails originality when this share of its word 5-grams (or of a
+    # source's) also appears in a cited source or a post from the last N days.
+    originality_max_similarity: float = Field(default=0.3, gt=0, le=1)
+    originality_recent_days: PositiveInt = 60
+
     @field_validator("supabase_url")
     @classmethod
     def _require_https(cls, value: HttpUrl | None) -> HttpUrl | None:
@@ -132,6 +145,15 @@ class Settings(BaseSettings):
         password = parts.password or ""
         if "[" in password or "]" in password or _INVALID_PERCENT_ESCAPE.search(password):
             raise ValueError(_DSN_FORMAT_HINT)
+        return value
+
+    @field_validator("content_timezone")
+    @classmethod
+    def _require_known_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError, OSError):  # OSError: a blank name on Windows
+            raise ValueError("must be an IANA timezone name such as Asia/Kolkata") from None
         return value
 
     @field_validator("openrouter_model")

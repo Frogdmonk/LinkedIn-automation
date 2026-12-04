@@ -111,6 +111,7 @@ def test_empty_inputs_make_no_requests() -> None:
     assert ResearchRepository(client).insert_new_posts([]).inserted == 0
     assert CreatorRepository(client).upsert_creators([]) == {}
     assert ResearchRepository(client).upsert_platform_posts([]) == 0
+    assert ResearchRepository(client).source_texts([]) == {}
 
 
 def test_supabase_client_requires_configuration() -> None:

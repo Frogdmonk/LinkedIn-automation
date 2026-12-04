@@ -59,7 +59,9 @@ class RetryPolicy:
     max_repairs: int = 1
     base_delay_seconds: float = 1.0
     max_delay_seconds: float = 20.0
-    max_rate_limit_wait_seconds: float = 30.0
+    # Groq's token limit is per minute (D-014), so any 429 clears within 60 s; a shorter
+    # cap failed back-to-back calls that each need half the window (2026-12-04).
+    max_rate_limit_wait_seconds: float = 60.0
 
 
 class _SkipProvider(Exception):  # noqa: N818 - control-flow signal, not an error

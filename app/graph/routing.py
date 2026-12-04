@@ -1,6 +1,7 @@
 """Conditional routing (plan.md §7). Pure functions of state and limits.
 
-- Factuality failure goes back to `prepare_research_brief` (with the issues as feedback).
+- Factuality failure goes back to `prepare_research_brief` (with the issues as feedback,
+  which the next draft also sees); once brief attempts are spent, to a rewrite.
 - Quality or originality failure goes back to `generate_linkedin_post` (new angle).
 - Any loop past its cap goes to `mark_failed`, so there is never an unbounded loop.
 - Approval routes to `publish_approved_post`; rejection ends the run.
@@ -31,10 +32,8 @@ def route_after_validation(state: GenerationState, limits: GraphLimits) -> After
     result = load(state, "validation", ValidationResult)
     if result.passed:
         return "check_originality"
-    if result.factual_issues:
-        if state.get("brief_attempts", 0) < limits.max_brief_attempts:
-            return "prepare_research_brief"
-        return "mark_failed"
+    if result.factual_issues and state.get("brief_attempts", 0) < limits.max_brief_attempts:
+        return "prepare_research_brief"
     if state.get("draft_attempts", 0) < limits.max_draft_attempts:
         return "generate_linkedin_post"
     return "mark_failed"

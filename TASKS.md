@@ -45,7 +45,8 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 - **Phase 4 complete** (gate passed). Research, creator research (D-017), retention and content patterns are all live.
 - **Phase 5 complete** (gate passed). The LangGraph workflow, checkpoints, slot claiming and the ledger work and are tested.
 - **Phase 6 complete** (gate passed). The image engine works, upgraded to the D-020 visual content engine: ten formats, portrait default, quality gate with correction, Openverse photos and a deterministic fallback.
-- Next: Phase 7, generation, which produces the first live end-to-end draft.
+- **Phase 7 gate partially passed** (D-021). The morning and evening live runs produced two validated drafts on distinct topics, with sources and image candidates, now awaiting approval. The deterministic evaluation passes. The live evaluation baseline (T7.10) is pending, because Groq's daily token cap was exhausted on 2026-12-04.
+- Next: Phase 8, the Streamlit dashboard: review, edit, approve and reject.
 - Credentials: Supabase, Groq and OpenRouter are all configured and verified live.
 
 ---
@@ -343,7 +344,7 @@ Verify every external capability against official documentation. Don't invent AP
   - 2026-12-04: `app/images/image_validator.py`: diagrams must be well-formed, the right size and renderable. Photos get an SSRF-safe fetch capped at 8 MB, header-decoded format, minimum width, LinkedIn pixel limit and aspect ratio. Verdicts are memoised per URL.
 - [/] **T6.7 — Relevance scoring and candidate storage** · deps: T6.2–T6.6
   - Score candidates against the visual concept using provider tags and descriptions. Reject candidates below the threshold. Store the top N in `image_candidates`. Never download the same asset twice.
-  - 2026-12-04: relevance scoring and ranking are done, and validated assets are never fetched twice in a run. **Remaining:** storing the top N alternatives in `image_candidates`, which needs a post ID, moves to the DraftStore (T7.9) and the dashboard's "change image" action (T8.4).
+  - 2026-12-04: relevance scoring and ranking are done, and validated assets are never fetched twice in a run. **Remaining:** storing the top N alternatives in `image_candidates`, which needs a post ID, moves to the DraftStore (T7.9) and the dashboard's "change image" action (T8.4). 2026-12-04 (T7.9): the chosen image is stored as the rank-1 candidate. **Remaining:** alternatives are searched on demand by the "change image" action (T8.4).
 - [x] **T6.8 — Topic test set** · deps: T6.7
   - Evaluate image selection for RAG, agents, LLM inference and MCP topics (plan §9 examples). Record the results.
   - 2026-12-04: Live run on RAG, agents, inference and MCP: all four got valid diagrams, and each had relevant Openverse alternatives. The deterministic fallback card is valid.
@@ -368,29 +369,72 @@ Verify every external capability against official documentation. Don't invent AP
 
 ## Phase 7 — Content generation
 
-- [ ] **T7.1 — Prompt templates** (`app/prompts/*.py`) · deps: T3.4, T1.8 (D-INJECTION)
+- [x] **T7.1 — Prompt templates** (`app/prompts/*.py`) · deps: T3.4, T1.8 (D-INJECTION)
   - Versioned templates. Untrusted research is wrapped in delimiters. The banned-phrase list from plan §10 and the no-fabrication rules go in the system prompt.
-- [ ] **T7.2 — Topic selection** · deps: T4.8
+  - 2026-12-04: `app/prompts/generation_prompts.py` (`GENERATION_PROMPT_VERSION`), with topic, brief, writer and judge prompts:
+    - sources are delimited, indexed data;
+    - models cite sources and facts by index only;
+    - the banned phrases and engagement-bait list are shared with the validator;
+    - the no-fabrication rule covers third-person reporting and no derived numbers.
+    - Live runs drove five revisions (D-021). Prompt Guard was not added: index-only citation plus schema validation leave injected text no channel to act through.
+- [x] **T7.2 — Topic selection** · deps: T4.8
   - Morning slot is educational, technical or research-driven; evening slot is opinion, lessons or startup perspective. Selection enforces a different topic and angle from the same day's other slot and avoids recent repeats via the diversity ledger. Topics with insufficient evidence are rejected or converted to an explicitly opinion-based post (plan §8).
-- [ ] **T7.3 — Research brief** · deps: T7.2
+  - 2026-12-04: `TopicAgent` (`app/agents/content_generation.py`):
+    - the format comes from the slot's deterministic rotation;
+    - one LLM call; a Jaccard topic-overlap check against today's other slot and recent topics, with one re-ask and then `TopicSelectionError`;
+    - no valid evidence makes the post explicitly opinion-only.
+    - Live: the evening run chose a topic distinct from the morning's.
+- [x] **T7.3 — Research brief** · deps: T7.2
   - Retrieve the top-K relevant records only. Produce a structured summary that separates facts (with source IDs), inferences and opinions. Cache and reuse it.
-- [ ] **T7.4 — Post generation** (`app/agents/content_generation.py`) · deps: T7.1, T7.3
+  - 2026-12-04: `BriefAgent`: one call; facts keep only sources the topic cited; opinion-only topics need no call. The brief is cached in the run's checkpoint and stored in `daily_briefs.research_summary` with its sources in `brief_sources`.
+- [x] **T7.4 — Post generation** (`app/agents/content_generation.py`) · deps: T7.1, T7.3
   - Structured output matching the plan §5 schema, a content format from the rotation of ten, 3–5 hashtags, and a CTA that is a genuine question rather than engagement bait.
-- [ ] **T7.5 — Factuality validation** · deps: T7.4
+  - 2026-12-04: `WriterAgent`:
+    - structured `DraftProposal` with closed hook and structure enums;
+    - `source_ids` derived from the cited facts;
+    - hashtags normalised (3–5);
+    - one re-ask if the hook + structure repeats a recent post.
+- [x] **T7.5 — Factuality validation** · deps: T7.4
   - Every factual claim maps to a `source_id`. Unsupported statistics, benchmarks, launches or personal experiences fail validation.
-- [ ] **T7.6 — Originality check** · deps: T7.4, T1.8 (D-SIMILARITY)
+  - 2026-12-04: `app/services/post_validation.py`:
+    - deterministic: every significant number must be in the brief (derived numbers fail); first-person past-tense actions are flagged as fabricated experience; opinion-only posts state no numbers.
+    - `PostJudge` maps each specific, checkable claim to a brief fact, inference or opinion (F/I/O), or to G for textbook knowledge; unsupported claims fail.
+- [x] **T7.6 — Originality check** · deps: T7.4, T1.8 (D-SIMILARITY)
   - Deterministic similarity against the retrieved sources and recent generated posts. Thresholds come from configuration.
   - Tests: a near-copy is caught, a legitimate paraphrase of a concept passes.
-- [ ] **T7.7 — Quality scoring** · deps: T7.5, T7.6
+  - 2026-12-04: `app/services/originality.py`: overlap coefficient of word 5-grams against cited sources and posts from the last 60 days; threshold 0.3 (D-021, D-SIMILARITY). Tests: a near-copy scores above 0.6, a paraphrase of the same facts below 0.1.
+- [x] **T7.7 — Quality scoring** · deps: T7.5, T7.6
   - The 100-point rubric from plan §10, minimum 80. Rule-based checks (banned phrases, hashtag count, length, readability) plus an LLM judge for subjective criteria. Hard failures override the score.
-- [ ] **T7.8 — Diversity ledger** · deps: T2.8
+  - 2026-12-04:
+    - the judge scores seven rubric criteria; research support (15) is computed from the claim mapping;
+    - minimum 80 (`QUALITY_MIN_SCORE`);
+    - hard rule failures override the score: banned phrases, bait, a non-question CTA, length, paragraphs, markdown, citation markers, emojis.
+- [x] **T7.8 — Diversity ledger** · deps: T2.8
   - Track topic, hook type, structure and format over a configurable window.
-- [ ] **T7.9 — Content service and slot idempotency** (`app/services/content_service.py`) · deps: T5.4
+  - 2026-12-04: `app/services/diversity.py` reads the existing `content_diversity_ledger` view: per-slot format rotation, recent hook + structure combinations, topic overlap. Window: `CONTENT_DIVERSITY_DAYS` (14).
+- [x] **T7.9 — Content service and slot idempotency** (`app/services/content_service.py`) · deps: T5.4
   - Claim the `(date, slot)` row first through an RPC. A rerun resumes or exits cleanly. The evening run never backfills a missed morning post (plan §19).
-- [ ] **T7.10 — Evaluation dataset and regression suite** (`tests/evaluation/`) · deps: T7.7
+  - 2026-12-04: `app/services/content_service.py` wires the services. `run_slot` claims the slot (existing runner), and the generation date is the IST date.
+    - Migration 0007 `save_generated_draft`: one transaction, idempotent re-save.
+    - Publishing returns an explicit failure until Phase 9 (`UnavailablePublisher`), never a simulated success.
+    - The integration test runs a full slot against real Postgres with a scripted LLM, re-saves idempotently and skips a duplicate run.
+- [/] **T7.10 — Evaluation dataset and regression suite** (`tests/evaluation/`) · deps: T7.7
   - A representative set of briefs. Metrics: grounding, originality, topic relevance, writing quality, citation correctness, duplicate-topic detection, image relevance and structured-output validity. A baseline report is stored; a prompt change triggers a comparison.
-- [ ] **T7.11 — Run scripts** (`scripts/run_morning.py`, `scripts/run_evening.py`) · deps: T7.9
+  - 2026-12-04, PARTIALLY COMPLETE:
+    - `tests/evaluation/dataset.json` holds 4 briefs, 3 source texts, 10 labelled drafts and 5 topic pairs.
+    - `app/services/evaluation.py` measures grounding, writing quality, originality, citation correctness, duplicate topics, structured-output validity and image relevance.
+    - The deterministic checks agree with every label (CI).
+    - `scripts/run_evaluation.py` runs the live writer, judge and planner with one rewrite, stores `baseline.json`, and fails on regressions beyond tolerance.
+    - A test ties the baseline to `GENERATION_PROMPT_VERSION`.
+    - **Blocked:** the v6 live baseline needs Groq's rolling daily token window to recover (D-021). Until it is recorded, the two baseline tests are reported as skipped in every run.
+- [ ] **T7.12 — Daily token budget** · deps: T3.5
+  - Groq's free tier caps `gpt-oss-120b` at 200K tokens per day (D-021), but the gateway budgets only requests.
+  - Add `GROQ_DAILY_TOKEN_LIMIT` to the usage tracker, using the `llm_usage` totals it already reads. Optional calls are refused before the cap, keeping a reserve for the two daily slots.
+- [x] **T7.11 — Run scripts** (`scripts/run_morning.py`, `scripts/run_evening.py`) · deps: T7.9
   - Exit codes: `0` success or already done, non-zero on failure. The run ID is written to the logs.
+  - 2026-12-04: one script, `scripts/run_generation.py --slot morning|evening`, instead of two copies.
+    - Exit 0 when awaiting approval or skipped; 1 on failure or an interrupted run.
+    - The run ID is logged and stored in `workflow_runs`.
 
 **Phase 7 gate:** morning and evening runs against a real database (live LLM, or recorded if credentials are pending) produce two validated drafts with distinct angles, attached sources and image candidates. The evaluation suite meets its thresholds.
 

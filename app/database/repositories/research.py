@@ -156,6 +156,20 @@ class ResearchRepository:
             for row in response.data
         ]
 
+    def source_texts(self, ids: Sequence[UUID]) -> dict[UUID, str]:
+        """Title and summary of the given sources, for the originality check (T7.6)."""
+        if not ids:
+            return {}
+        response = execute(
+            self._client.table("research_sources")
+            .select("id,source_title,summary")
+            .in_("id", [str(i) for i in ids[:MAX_PAGE_SIZE]])
+        )
+        return {
+            UUID(row["id"]): f"{row['source_title'] or ''}\n{row['summary'] or ''}"
+            for row in response.data
+        }
+
     def purge_platform_posts(self, older_than: datetime) -> int:
         """Delete public-API posts whose metrics were last refreshed before `older_than`.
         Bounded retention keeps the database small and lets upstream deletions

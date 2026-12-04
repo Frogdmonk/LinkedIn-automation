@@ -42,7 +42,14 @@ uv run python scripts/migrate_database.py           # apply them
 | `content_diversity_ledger` (view) | recent topics, formats, hooks and structures | `security_invoker` view over posts and briefs |
 | `schema_migrations` | migration ledger | managed by the runner |
 
-Atomic multi-row operations (claim slot, approve, revoke on edit, start and finish publish) are added as Postgres functions together with the services that call them (T7.9, T8.10, T9.4). The LangGraph checkpointer creates its own tables via `setup()` from the migration script in Phase 5.
+Atomic multi-row operations are Postgres functions, added with the services that call them. Each is executable only by the service role.
+
+| Function | Migration | What it does |
+|---|---|---|
+| `claim_generation_slot(date, slot, execution_id)` | 0006 | claims a slot, or reports that it is in progress or done; a failed slot is reset for a fresh retry |
+| `save_generated_draft(jsonb)` | 0007 | in one transaction: records the brief (topic, format, research summary), links its sources, stores the image (an Openverse asset once), and creates the `pending_review` post, its version 1 with the content hash, and its rank-1 image candidate. **Idempotent:** a re-run returns the post already stored for the brief |
+
+Approval, revocation on edit and publishing functions follow in T8.10 and T9.4. The LangGraph checkpointer creates its own tables via `setup()`, run by the migration script.
 
 ## Verification
 

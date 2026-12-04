@@ -126,3 +126,9 @@ class InvalidStatusTransitionError(AppError):
     """A post status change that the lifecycle rules forbid."""
 
     default_user_message = "This action is not allowed for the post's current status."
+
+
+class TopicSelectionError(AppError):
+    """No topic distinct from today's other post and recent posts could be chosen."""
+
+    default_user_message = "No suitable new topic was found for this slot."

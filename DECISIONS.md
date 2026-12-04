@@ -365,3 +365,49 @@ The external facts behind these decisions were checked against official document
   - **The content package** (caption = hook/body/takeaway, hashtags, CTA) is the existing `PostDraft`, and the graphic is attached to it.
   - **Carousels are not built.** They need LinkedIn's Documents API (multi-page PDF), which is outside the current publishing scope.
   - **Live check** (2026-12-04): six drafts through the real planner produced valid graphics in five formats, two canvases and both editorial and technical themes. One draft needed the statistics provenance fix above.
+
+## D-021 — Content generation: index-only citations, deterministic guards around three LLM steps, shingle originality (resolves D-SIMILARITY, D-INJECTION)
+
+- Date: 2026-12-04
+- Status: Accepted
+- Context:
+  - Phase 7 implements the TopicSelector, BriefBuilder, PostWriter, PostValidator, OriginalityChecker and DraftStore contracts (D-018) within the free-tier budgets (D-008, D-014).
+  - Live runs on 2026-12-04 exposed failures that unit tests could not:
+    - the writer turned a source's "we fine-tuned…" into the account's own experience;
+    - it left fact labels such as "(F0)" in the text, and computed new numbers ("17%" from "83% lower");
+    - the judge listed argued positions as unsupported facts, so opinion posts could never pass;
+    - the graph dropped validator feedback before the next draft;
+    - Groq's per-minute token window produced 429s with a Retry-After longer than the gateway's 30 s cap.
+- Decision:
+  1. **Index-only citation (D-INJECTION).** Prompts present sources and brief items with indices and labels (F0, I0, O0). Models return indices only, and code maps them to stored IDs, dropping invented ones. A post's `source_ids` come from the facts it used and are never generated. Sources are delimited data that cannot close their wrapper. Llama Prompt Guard is not added, because injected text has no tool, ID or write channel to act through.
+  2. **Deterministic around the LLM.**
+     - The format rotates per slot: the least recently used of five morning or five evening formats.
+     - Topic repeats are rejected by a Jaccard similarity of 0.5 or more on stemmed content words (6-character truncation), with one re-ask.
+     - A topic without valid evidence becomes explicitly opinion-only (plan.md §8).
+     - A repeated hook + structure gets one re-ask.
+     - Citation markers are stripped as a meaning-preserving repair.
+  3. **Validation split.**
+     - Hard checks are deterministic: every significant number must appear in the brief; first-person past-tense actions count as fabricated experience; banned phrases, bait, CTA, length, paragraphs, markdown and markers are checked.
+     - The judge only lists specific, checkable claims (products, results, numbers, prevalence) and maps them to F/I/O or to G (textbook knowledge). Reasoning and argued benefits are scored, not failed.
+     - Research support (15 of 100 points) is the share of research claims backed by F or I. The minimum score is 80.
+  4. **Routing.** Feedback survives a brief rebuild, so the writer sees it. Once brief attempts are spent, a factual failure gets a rewrite rather than failing at once. Every loop remains capped.
+  5. **D-SIMILARITY.** Originality is the overlap coefficient of normalised word 5-grams, compared with cited sources and with posts from the last 60 days. The threshold is 0.3, and texts with fewer than 6 shingles are skipped. Calibration: a near-copy of a source summary scores above 0.6, and a paraphrase of the same facts below 0.1.
+  6. **Persistence.** `save_generated_draft` (migration 0007) writes the brief, its sources, the image, the post, version 1 (with content hash) and the rank-1 candidate in one transaction. It is idempotent per brief. The diversity ledger reads the existing `content_diversity_ledger` view.
+  7. **Operations.**
+     - One script, `run_generation.py --slot`.
+     - The generation date is the IST date (`CONTENT_TIMEZONE`).
+     - The gateway waits up to 60 s on a 429, since Groq's token window is one minute.
+     - Publishing returns an explicit failure until Phase 9.
+  8. **Evaluation.** The labelled dataset plus deterministic checks run in CI and must agree with every label. The live evaluation stores a baseline per prompt version, and a test fails until the baseline matches the current `GENERATION_PROMPT_VERSION`.
+- Consequences:
+  - A slot run takes about 5–7 LLM calls and roughly 16–19K tokens on Groq.
+  - The judge is the main source of variance: scores of 80–85 are typical for drafts that pass.
+  - The 2026-12-04 morning draft was saved before the "(F0)" marker check was corrected, and still contains such markers. It should be edited or rejected at review.
+  - **Groq daily token cap (verified 2026-12-04):** `openai/gpt-oss-120b` on the free tier allows 200,000 tokens per day on a rolling window. Its 429 message says "tokens per day (TPD): Limit 200000"; the response headers report only the per-minute window. Development runs exhausted it that day.
+    - Normal operation is about 40–60K tokens per day: two slots plus research.
+    - The gateway budgets daily *requests* (`GROQ_DAILY_REQUEST_LIMIT`), not daily tokens. A token budget is follow-up T7.12.
+    - When the cap is hit, the OpenRouter `:free` fallback truncates the writer's and judge's output, so the run fails visibly (ledger row and dead letter) rather than saving a weak draft.
+  - **Live evaluation:**
+    - The first two live runs (prompts v1 and v5) measured 0% first-draft pass rates. They were caused by the judge treating reasoning as unsupported fact, which v5 and v6 fix.
+    - The v6 run could not execute because of the token cap. The script now refuses to record a baseline unless every brief produced output.
+    - The v6 baseline is pending (T7.10).

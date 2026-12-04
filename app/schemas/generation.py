@@ -129,6 +129,12 @@ class PostDraft(_Frozen):
     hook_type: str | None = None
     structure: str | None = None
 
+    def rendered_text(self) -> str:
+        """The exact text posted to LinkedIn. Its hash is what an approval covers
+        (plan.md §11), so any edit invalidates the approval."""
+        tags = " ".join(f"#{tag.lstrip('#')}" for tag in self.hashtags)
+        return f"{self.hook}\n\n{self.body}\n\n{self.takeaway}\n\n{self.cta}\n\n{tags}"
+
 
 class ValidationResult(_Frozen):
     passed: bool

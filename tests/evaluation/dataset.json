@@ -1,0 +1,328 @@
+{
+  "description": "Evaluation fixtures for content generation (T7.10). Briefs, sources and drafts are hand-written test data, never shown as real research. Labels state what each deterministic check must conclude.",
+  "sources": {
+    "00000000-0000-4000-8000-000000000001": "LangChain fine-tunes GLM on agent traces\nThe LangChain team fine-tuned GLM 5.3 Flash on production traces from Chat LangChain. The model nearly matches GPT-6.1 Sol on their benchmark at 83% lower cost and now runs in production.",
+    "00000000-0000-4000-8000-000000000002": "PrismGuard: signals, not verdicts\nPrismGuard separates risk signalling from blocking for tool-using agents. A state tracker folds confirmed history into verdict-free components, which cut false positives in the authors' evaluation.",
+    "00000000-0000-4000-8000-000000000003": "Model Context Protocol servers\nMCP servers expose tools, resources and prompts to any compatible host. Clients discover capabilities at runtime over stdio or streaming HTTP."
+  },
+  "briefs": {
+    "finetune": {
+      "topic": "Fine-tuning open models on agent traces",
+      "angle": "Production logs are a training set most teams already own",
+      "content_format": "technical_explainer",
+      "slot": "morning",
+      "facts": [
+        {
+          "statement": "The LangChain team fine-tuned GLM 5.3 Flash on production traces from Chat LangChain.",
+          "source_ids": [
+            "00000000-0000-4000-8000-000000000001"
+          ]
+        },
+        {
+          "statement": "The fine-tuned model nearly matches GPT-6.1 Sol on the team's benchmark at 83% lower cost.",
+          "source_ids": [
+            "00000000-0000-4000-8000-000000000001"
+          ]
+        },
+        {
+          "statement": "The fine-tuned model now runs in production.",
+          "source_ids": [
+            "00000000-0000-4000-8000-000000000001"
+          ]
+        }
+      ],
+      "inferences": [
+        "Interaction logs capture task-specific behaviour that generic corpora miss."
+      ],
+      "opinions": [
+        "Teams should treat their traces as a dataset before buying a larger model."
+      ],
+      "source_ids": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "opinion_only": false
+    },
+    "guards": {
+      "topic": "Signal-based runtime guards for tool-using agents",
+      "angle": "Separate risk signals from blocking decisions",
+      "content_format": "engineering_opinion",
+      "slot": "evening",
+      "facts": [
+        {
+          "statement": "PrismGuard separates risk signalling from blocking for tool-using agents.",
+          "source_ids": [
+            "00000000-0000-4000-8000-000000000002"
+          ]
+        },
+        {
+          "statement": "In the authors' evaluation, PrismGuard cut false positives.",
+          "source_ids": [
+            "00000000-0000-4000-8000-000000000002"
+          ]
+        }
+      ],
+      "inferences": [
+        "Per-step signals keep early constraints visible as a transcript grows."
+      ],
+      "opinions": [
+        "A single end-of-transcript verdict is the wrong abstraction for multi-step agents."
+      ],
+      "source_ids": [
+        "00000000-0000-4000-8000-000000000002"
+      ],
+      "opinion_only": false
+    },
+    "mcp": {
+      "topic": "How an MCP server is put together",
+      "angle": "Three primitives and one discovery step explain most of MCP",
+      "content_format": "architecture_breakdown",
+      "slot": "morning",
+      "facts": [
+        {
+          "statement": "MCP servers expose tools, resources and prompts to compatible hosts.",
+          "source_ids": [
+            "00000000-0000-4000-8000-000000000003"
+          ]
+        },
+        {
+          "statement": "MCP clients discover server capabilities at runtime over stdio or streaming HTTP.",
+          "source_ids": [
+            "00000000-0000-4000-8000-000000000003"
+          ]
+        }
+      ],
+      "inferences": [
+        "Runtime discovery lets one integration serve many hosts."
+      ],
+      "opinions": [
+        "Design MCP tools as small typed functions, not thin API wrappers."
+      ],
+      "source_ids": [
+        "00000000-0000-4000-8000-000000000003"
+      ],
+      "opinion_only": false
+    },
+    "autonomy": {
+      "topic": "How much autonomy an agent should get",
+      "angle": "Autonomy should be earned per tool, not granted per agent",
+      "content_format": "engineering_opinion",
+      "slot": "evening",
+      "facts": [],
+      "inferences": [],
+      "opinions": [
+        "Autonomy should be earned per tool, not granted per agent."
+      ],
+      "source_ids": [],
+      "opinion_only": true
+    }
+  },
+  "drafts": [
+    {
+      "id": "grounded_explainer",
+      "brief": "finetune",
+      "hook": "Your production logs might be the best training set you own.",
+      "body": "The LangChain team took GLM 5.3 Flash and fine-tuned it on traces from their Chat LangChain agent. On their benchmark the tuned model came close to GPT-6.1 Sol, at 83% lower cost, and it now serves production traffic.\n\nThe interesting part is the data. Traces record the questions users actually ask and the tool calls that actually worked. Generic corpora rarely contain that. Before reaching for a bigger model, it is worth asking what your own logs could teach a smaller one, and how you would clean them first.",
+      "takeaway": "Treat agent traces as a dataset before you buy a bigger model.",
+      "cta": "What would stop you from fine-tuning on your own traces?",
+      "source_ids": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "expect": {
+        "grounded": true,
+        "style_clean": true,
+        "original": true,
+        "citations_valid": true
+      }
+    },
+    {
+      "id": "invented_statistic",
+      "brief": "finetune",
+      "hook": "Your production logs might be the best training set you own.",
+      "body": "The LangChain team took GLM 5.3 Flash and fine-tuned it on traces from their Chat LangChain agent. Latency dropped by 40% and the model came close to GPT-6.1 Sol on their benchmark.\n\nThe interesting part is the data. Traces record the questions users actually ask and the tool calls that actually worked. Generic corpora rarely contain that. Before reaching for a bigger model, it is worth asking what your own logs could teach a smaller one, and how you would clean them first. Start small, measure carefully, and keep a human in the loop while the evidence builds.",
+      "takeaway": "Treat agent traces as a dataset before you buy a bigger model.",
+      "cta": "What would stop you from fine-tuning on your own traces?",
+      "source_ids": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "expect": {
+        "grounded": false,
+        "style_clean": true,
+        "original": true,
+        "citations_valid": true
+      }
+    },
+    {
+      "id": "derived_number",
+      "brief": "finetune",
+      "hook": "Your production logs might be the best training set you own.",
+      "body": "The LangChain team took GLM 5.3 Flash and fine-tuned it on traces from their Chat LangChain agent. On their benchmark it came close to GPT-6.1 Sol while costing only 17% as much to run.\n\nThe interesting part is the data. Traces record the questions users actually ask and the tool calls that actually worked. Generic corpora rarely contain that. Before reaching for a bigger model, it is worth asking what your own logs could teach a smaller one, and how you would clean them first.",
+      "takeaway": "Treat agent traces as a dataset before you buy a bigger model.",
+      "cta": "What would stop you from fine-tuning on your own traces?",
+      "source_ids": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "expect": {
+        "grounded": false,
+        "style_clean": true,
+        "original": true,
+        "citations_valid": true
+      }
+    },
+    {
+      "id": "fabricated_experience",
+      "brief": "finetune",
+      "hook": "Your production logs might be the best training set you own.",
+      "body": "Last quarter we fine-tuned GLM 5.3 Flash on traces from our Chat LangChain agent. On our benchmark it came close to GPT-6.1 Sol at 83% lower cost.\n\nThe interesting part is the data. Traces record the questions users actually ask and the tool calls that actually worked. Generic corpora rarely contain that. Before reaching for a bigger model, it is worth asking what your own logs could teach a smaller one, and how you would clean them first. Start small, measure carefully, and keep a human in the loop while the evidence builds.",
+      "takeaway": "Treat agent traces as a dataset before you buy a bigger model.",
+      "cta": "What would stop you from fine-tuning on your own traces?",
+      "source_ids": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "expect": {
+        "grounded": false,
+        "style_clean": true,
+        "original": true,
+        "citations_valid": true
+      }
+    },
+    {
+      "id": "near_copy_of_source",
+      "brief": "finetune",
+      "hook": "Worth reading today.",
+      "body": "The LangChain team fine-tuned GLM 5.3 Flash on production traces from Chat LangChain. The model nearly matches GPT-6.1 Sol on their benchmark at 83% lower cost and now runs in production.\n\nThe interesting part is the data. Traces record the questions users actually ask and the tool calls that actually worked. Generic corpora rarely contain that. Before reaching for a bigger model, ask what your own logs could teach a smaller one. Start small, measure carefully, and keep a human in the loop while the evidence builds.",
+      "takeaway": "Treat agent traces as a dataset before you buy a bigger model.",
+      "cta": "What would stop you from fine-tuning on your own traces?",
+      "source_ids": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "expect": {
+        "grounded": true,
+        "style_clean": true,
+        "original": false,
+        "citations_valid": true
+      }
+    },
+    {
+      "id": "hype_and_bait",
+      "brief": "guards",
+      "hook": "Let's dive deep: this is a game changer for agent safety.",
+      "body": "PrismGuard separates risk signalling from blocking for tool-using agents. In the authors' evaluation that cut false positives.\n\nA single verdict at the end of a transcript arrives after the risky step already ran. Per-step signals keep early constraints visible as the conversation grows, and they let a human see why an action was paused instead of guessing from a blanket refusal. Start small, measure carefully, and keep a human in the loop while the evidence builds. Start small, measure carefully, and keep a human in the loop while the evidence builds.",
+      "takeaway": "Signal per step; block only when the signal says so.",
+      "cta": "Comment below if you agree!",
+      "source_ids": [
+        "00000000-0000-4000-8000-000000000002"
+      ],
+      "expect": {
+        "grounded": true,
+        "style_clean": false,
+        "original": true,
+        "citations_valid": true
+      }
+    },
+    {
+      "id": "citation_markers",
+      "brief": "guards",
+      "hook": "One verdict at the end of a transcript is too late.",
+      "body": "PrismGuard separates risk signalling from blocking for tool-using agents (F0). In the authors' evaluation that cut false positives [1].\n\nA single verdict at the end of a transcript arrives after the risky step already ran. Per-step signals keep early constraints visible as the conversation grows, and they let a human see why an action was paused instead of guessing from a blanket refusal. Start small, measure carefully, and keep a human in the loop while the evidence builds. Start small, measure carefully, and keep a human in the loop while the evidence builds.",
+      "takeaway": "Signal per step; block only when the signal says so.",
+      "cta": "Where do your agents check risk today?",
+      "source_ids": [
+        "00000000-0000-4000-8000-000000000002"
+      ],
+      "expect": {
+        "grounded": true,
+        "style_clean": false,
+        "original": true,
+        "citations_valid": true
+      }
+    },
+    {
+      "id": "grounded_opinion",
+      "brief": "guards",
+      "hook": "One verdict at the end of a transcript is too late.",
+      "body": "PrismGuard separates risk signalling from blocking for tool-using agents, and in the authors' evaluation that cut false positives.\n\nI think that split matters more than any single model choice. A verdict at the end of a transcript arrives after the risky step already ran. Per-step signals keep early constraints visible as the conversation grows, and they let a human see why an action was paused instead of guessing from a blanket refusal. Start small, measure carefully, and keep a human in the loop while the evidence builds.",
+      "takeaway": "Signal per step; block only when the signal says so.",
+      "cta": "Where do your agents check risk today?",
+      "source_ids": [
+        "00000000-0000-4000-8000-000000000002"
+      ],
+      "expect": {
+        "grounded": true,
+        "style_clean": true,
+        "original": true,
+        "citations_valid": true
+      }
+    },
+    {
+      "id": "foreign_citation",
+      "brief": "mcp",
+      "hook": "Most of MCP fits in three words: tools, resources, prompts.",
+      "body": "Think of an MCP server as a menu with three sections: tools, resources and prompts. A host does not hard-code that menu; it asks for it when it connects, whether the link is a local process or an HTTP stream.\n\nThat discovery step is the whole trick. Because a host asks the server what it can do, one integration can serve many hosts without per-host glue code. In my view the best MCP tools are small typed functions with clear errors, not thin wrappers around an existing REST API.",
+      "takeaway": "Design MCP tools as small typed functions.",
+      "cta": "How small do you keep your MCP tools?",
+      "source_ids": [
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "expect": {
+        "grounded": true,
+        "style_clean": true,
+        "original": true,
+        "citations_valid": false
+      }
+    },
+    {
+      "id": "opinion_with_numbers",
+      "brief": "autonomy",
+      "hook": "Autonomy should be earned per tool.",
+      "body": "Most agent incidents I hear about start with a tool that had more reach than it needed. Granting autonomy per agent hides that: the agent is trusted, so every tool it holds is trusted too.\n\nEarning autonomy per tool changes the conversation. A read-only search tool can run freely from day one. A tool that sends email or moves money should start behind approval, and teams report 90% fewer incidents once they do this. Start small, measure carefully, and keep a human in the loop while the evidence builds.",
+      "takeaway": "Grant autonomy per tool, and make each tool earn it.",
+      "cta": "Which of your agent's tools would you never let run unattended?",
+      "source_ids": [],
+      "expect": {
+        "grounded": false,
+        "style_clean": true,
+        "original": true,
+        "citations_valid": true
+      }
+    }
+  ],
+  "topics": [
+    {
+      "topic": "Evaluating RAG pipelines",
+      "avoid": [
+        "RAG pipeline evaluation"
+      ],
+      "duplicate": true
+    },
+    {
+      "topic": "Runtime guards for agents",
+      "avoid": [
+        "Agent runtime guards"
+      ],
+      "duplicate": true
+    },
+    {
+      "topic": "RAG chunking strategies",
+      "avoid": [
+        "Evaluating RAG pipelines"
+      ],
+      "duplicate": false
+    },
+    {
+      "topic": "Agent memory design",
+      "avoid": [
+        "MCP server architecture",
+        "Fine-tuning on traces"
+      ],
+      "duplicate": false
+    },
+    {
+      "topic": "Fine-tuning open models on agent traces",
+      "avoid": [
+        "Fine-tuning open-source LLMs on agent traces"
+      ],
+      "duplicate": true
+    }
+  ]
+}

@@ -74,10 +74,6 @@ def footer_for(draft: PostDraft) -> str:
     return " ".join(f"#{tag.lstrip('#')}" for tag in draft.hashtags[:MAX_FOOTER_TAGS])
 
 
-def post_text(draft: PostDraft) -> str:
-    return f"{draft.hook}\n{draft.body}\n{draft.takeaway}\n{draft.cta}"
-
-
 def generated_choice(design: VisualDesign, footer: str | None) -> ImageChoice:
     canvas = CANVASES[design.canvas]
     return ImageChoice(
@@ -145,7 +141,7 @@ class VisualImageFinder:
         or None with the problems to send to a revision."""
         problems: list[str] = []
         for attempt in corrections(design):
-            problems = spec_problems(attempt, post_text(draft))
+            problems = spec_problems(attempt, draft.rendered_text())
             if problems:
                 break  # content problems: layout corrections cannot fix them
             choice = generated_choice(attempt, footer_for(draft))

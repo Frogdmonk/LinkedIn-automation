@@ -1,4 +1,5 @@
-"""Generation slots and the execution ledger (plan.md §19, migration 0006)."""
+"""Generation slots, drafts, the diversity ledger and the execution ledger
+(plan.md §10, §19; migrations 0006 and 0007)."""
 
 from collections import Counter
 from dataclasses import dataclass
@@ -10,9 +11,10 @@ from uuid import UUID
 from supabase import Client
 
 from app.database.repositories.base import execute
-from app.schemas.generation import BriefStatus, ScheduledSlot
+from app.schemas.generation import BriefStatus, ContentFormat, ScheduledSlot
 
 MAX_RECENT_TOPICS = 30
+MAX_RECENT_POSTS = 30
 MAX_FAILURE_CHARS = 1_000
 
 
@@ -29,6 +31,19 @@ class SlotClaim:
     claimed: bool  # True: this execution owns the slot
     retry: bool  # True: the slot's previous run failed; start a fresh thread
     status: BriefStatus
+
+
+@dataclass(frozen=True, slots=True)
+class DiversityEntry:
+    """One recent post's diversity dimensions (plan.md §10): what it was about and how it
+    was written."""
+
+    generation_date: date
+    slot: ScheduledSlot
+    topic: str
+    content_format: ContentFormat | None
+    hook_type: str | None
+    structure: str | None
 
 
 class GenerationRepository:
@@ -84,6 +99,46 @@ class GenerationRepository:
             .limit(1)
         )
         return response.data[0]["topic"] if response.data else None
+
+    def diversity_entries(self, since: date) -> list[DiversityEntry]:
+        """Recent posts' topic, format, hook and structure, newest first, from the
+        `content_diversity_ledger` view (migration 0001)."""
+        response = execute(
+            self._client.table("content_diversity_ledger")
+            .select("generation_date,scheduled_slot,topic,content_format,hook_type,structure")
+            .gte("generation_date", since.isoformat())
+            .order("generation_date", desc=True)
+            .limit(MAX_RECENT_TOPICS)
+        )
+        return [
+            DiversityEntry(
+                generation_date=date.fromisoformat(row["generation_date"]),
+                slot=ScheduledSlot(row["scheduled_slot"]),
+                topic=row["topic"],
+                content_format=(
+                    ContentFormat(row["content_format"]) if row["content_format"] else None
+                ),
+                hook_type=row["hook_type"],
+                structure=row["structure"],
+            )
+            for row in response.data
+        ]
+
+    def recent_post_texts(self, since: datetime, *, limit: int = MAX_RECENT_POSTS) -> list[str]:
+        """Hook and body of recent post versions, for the originality check (T7.6)."""
+        response = execute(
+            self._client.table("post_versions")
+            .select("hook,body")
+            .gte("created_at", since.isoformat())
+            .order("created_at", desc=True)
+            .limit(max(1, min(limit, MAX_RECENT_POSTS)))
+        )
+        return [f"{row['hook']}\n{row['body']}" for row in response.data]
+
+    def save_draft(self, draft: dict[str, Any]) -> UUID:
+        """Persist a draft atomically and idempotently (migration 0007)."""
+        response = execute(self._client.rpc("save_generated_draft", {"p_draft": draft}))
+        return UUID(response.data)
 
 
 class WorkflowRunRepository:

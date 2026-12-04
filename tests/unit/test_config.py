@@ -158,3 +158,16 @@ class TestDatabaseUrlValidation:
         monkeypatch.setenv("SUPABASE_URL", "https://abc.supabase.co")
         monkeypatch.setenv("SUPABASE_DB_URL", dsn)
         load_settings(env_file=None)
+
+
+@pytest.mark.parametrize("zone", ["Mars/Olympus", ""])
+def test_content_timezone_must_be_known(monkeypatch: pytest.MonkeyPatch, zone: str) -> None:
+    monkeypatch.setenv("CONTENT_TIMEZONE", zone or " ")
+    with pytest.raises(ConfigurationError, match="CONTENT_TIMEZONE"):
+        load_settings(env_file=None)
+
+
+def test_generation_thresholds_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ORIGINALITY_MAX_SIMILARITY", "1.5")
+    with pytest.raises(ConfigurationError, match="ORIGINALITY_MAX_SIMILARITY"):
+        load_settings(env_file=None)

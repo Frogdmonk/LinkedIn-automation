@@ -135,3 +135,16 @@ def test_publish_failure_is_reported() -> None:
     wf.start(RUN)
     outcome = wf.resume(RUN.thread_id, APPROVE)
     assert (outcome.status, outcome.detail) == ("publish_failed", "token expired")
+
+
+def test_writer_sees_factual_feedback_after_the_brief_is_rebuilt() -> None:
+    fakes = Fakes(validations=[factual_fail(), passed()])
+    workflow(fakes).start(RUN)
+    assert fakes.feedback[-1] == ["unsupported claim: 40% faster"]  # second write call
+
+
+def test_factual_failure_after_brief_cap_gets_a_rewrite() -> None:
+    fakes = Fakes(validations=[factual_fail(), factual_fail(), passed()])
+    outcome = workflow(fakes, GraphLimits(max_brief_attempts=2)).start(RUN)
+    assert outcome.status == "awaiting_approval"
+    assert (fakes.calls["brief"], fakes.calls["write"]) == (2, 3)
