@@ -39,3 +39,163 @@ Entries are append-only: supersede an entry with a new one instead of editing hi
 - Context: CLAUDE.md §15–16 require ruff, mypy, pytest and coverage, plus a dead-code check that ruff cannot fully provide.
 - Decision: The dev dependency group contains `ruff` (lint and format), `mypy` (strict type checking), `pytest`, `coverage` (run directly, so no pytest plugin is needed) and `vulture`. Ruff detects unused imports and variables but not unused functions or classes; vulture covers that requirement from CLAUDE.md §3. All are actively maintained and pure dev-time tools. The build backend is `uv_build`, configured for the flat `app/` layout, so no separate build tool dependency is needed.
 - Consequences: Vulture can flag framework-registered code (Streamlit pages, LangGraph nodes) as unused. Address false positives with a reviewed whitelist file, never by lowering the confidence threshold globally.
+
+---
+
+# Phase 1 decisions (2026-12-04)
+
+The external facts behind these decisions were checked against official documentation on 2026-12-04. Sources are listed per entry. "Unverified" marks claims that need a live check once credentials exist.
+
+## D-004 — Publishing is triggered only by a click in the dashboard (no scheduled auto-publish)
+
+- Date: 2026-12-04
+- Status: Accepted (user decision)
+- Context: LinkedIn API Terms of Use §3.1(26) forbid using the APIs "to automate posting on the LinkedIn Services". plan.md §14 includes `publish_approved.yml`, a cron job that publishes approved posts. Whether human approval followed by unattended scheduled publishing counts as "automated posting" is a question of interpretation, and the account is what's at risk. Source: https://www.linkedin.com/legal/l/api-terms-of-use
+- Decision: A post goes live only when the user clicks **Publish** in the dashboard, which calls the publishing service synchronously. `publish_approved.yml` is **not built**. The `scheduled` status means "the user intends to publish at time T". The dashboard and the health check surface due posts as reminders, but nothing publishes them automatically.
+- Consequences: This deviates from plan.md §14 and §22 ("optional scheduled publication"). It also matches the plan's own final objective ("clicks Approve & Publish"). T10.3 is removed, and the `scheduled → publishing` transition is only ever triggered by the user.
+
+## D-005 — Public GitHub repository: keep-alive and no plaintext artifacts
+
+- Date: 2026-12-04
+- Status: Accepted (user decision: keep the repository public)
+- Context: In public repositories GitHub disables scheduled workflows after 60 days without repository activity, and GitHub does not define "activity". Anyone can download workflow artifacts from a public repository. The Supabase Free plan includes no backups and recommends regular `db dump`. Sources: https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows , https://supabase.com/docs/guides/platform/backups
+- Decision:
+  1. `health_check.yml` gains a step that calls `PUT /repos/{owner}/{repo}/actions/workflows/{id}/enable` for each scheduled workflow, using a job-scoped `actions: write` permission, and reports every workflow found in a disabled state. Whether re-enabling resets the 60-day counter is unverified. The health check therefore also alerts, and OPERATIONS.md documents how to re-enable manually.
+  2. Artifacts never contain secrets, personal data or post content. Run reports are limited to IDs, statuses, timings and counts.
+  3. Database backups are made weekly with `pg_dump` over the session pooler, **encrypted** with a symmetric key held only in Actions secrets, uploaded as an artifact with a short retention period, and the restore procedure is documented (new task T10.8).
+- Consequences: Two more secrets: `BACKUP_ENCRYPTION_KEY` and the database URL. Losing the encryption key means losing the backups.
+
+## D-006 — Database access: Supabase SDK + RPC for application data, psycopg for checkpoints and migrations
+
+- Date: 2026-12-04
+- Status: Accepted
+- Context:
+  - The Supabase Python SDK (`supabase` 2.34.1) talks to PostgREST, which runs each request as its own transaction and offers no multi-statement transactions. Supabase recommends Postgres functions for multi-table atomic work. Sources: https://docs.postgrest.org/en/stable/references/transactions.html , https://supabase.com/blog/simplify-backend-with-data-api
+  - The LangGraph checkpointer (`langgraph-checkpoint-postgres` 3.2.1) needs a real Postgres connection through psycopg 3. DDL migrations need one too.
+  - Free-plan direct connections are IPv6-only, and GitHub-hosted runners support only IPv4, so CI must use the Supavisor pooler. Sources: https://supabase.com/docs/guides/database/connecting-to-postgres , https://supabase.com/docs/guides/deployment/ci/backups
+- Decision:
+  - Application CRUD goes through the Supabase SDK.
+  - Every operation that must be atomic is a Postgres function called via `.rpc()`: claiming a generation slot, approving, invalidating an approval on edit, starting and finishing a publish.
+  - psycopg connects through the **session-mode pooler** (IPv4, port 5432 on the pooler host). It is used only for the LangGraph checkpointer and `scripts/migrate_database.py`.
+  - We create the psycopg connection ourselves with `autocommit=True`, `row_factory=dict_row` and `prepare_threshold=None`, because the shared pooler doesn't support prepared statements. Known upstream issues: langgraph#6705, langgraph#2755.
+  - The checkpointer's `setup()` runs only from the migration script, never concurrently from jobs. Concurrent `setup()` fails with a UniqueViolation (langgraph#9941, open).
+- Consequences:
+  - This is the one justified exception to plan.md §17, "use one database access strategy".
+  - `httpx` must be pinned `>=0.26,<0.29`, because the Supabase sub-packages require `<0.29` while the latest httpx is 0.29.0.
+  - Use the new `sb_secret_…` key format, since legacy `service_role` keys are deprecated in early 2027 (https://supabase.com/docs/guides/api/api-keys). The environment variable is named `SUPABASE_SECRET_KEY` instead of plan.md's `SUPABASE_SERVICE_ROLE_KEY`.
+  - Free plan: 500 MB database, pauses after about 1 week of inactivity. The daily workflows provide the activity, but whether pooler connections count as activity is unverified, so each daily run also makes one REST call.
+
+## D-007 — LangGraph state, persistence and approval flow
+
+- Date: 2026-12-04
+- Status: Accepted
+- Context:
+  - langgraph 1.2.25 accepts TypedDict, dataclass or Pydantic state. With Pydantic state, input is validated only at the first node and output comes back as a dict.
+  - `recursion_limit` now defaults to 10,007, so it must be set explicitly.
+  - `interrupt()` pauses a run, and `Command(resume=…)` with the same `thread_id` resumes it. The interrupted node **re-runs from its start** on resume.
+  - Sources: https://docs.langchain.com/oss/python/langgraph/graph-api , https://docs.langchain.com/oss/python/langgraph/interrupts
+- Decision:
+  - Graph state is a `TypedDict` whose values are Pydantic domain models (brief, draft, validation results, image). Every node validates its own inputs and outputs explicitly rather than relying on graph-level validation.
+  - `recursion_limit` is set from configuration (default 40), alongside separate caps on regeneration loops and LLM calls.
+  - `thread_id` is `post-{generation_date}-{slot}`.
+  - Scheduled jobs run the graph up to `await_human_approval` and stop there.
+  - Publish click: the dashboard rebuilds the same compiled graph with the Postgres checkpointer and resumes it with `Command(resume=ApprovalDecision)` (D-004). `publish_approved_post` then calls the permission-checked publishing service.
+  - Nodes do not use LangChain chat models. They call our own LLM gateway, because LangGraph nodes can be plain functions.
+  - Any side effect before `interrupt()` must be idempotent.
+- Consequences: The dashboard's runtime needs langgraph and psycopg. Resuming from a different process than the one that started the run is implied by the docs but not stated outright, so it is verified by test T5.6 against a real database.
+
+## D-008 — LLM providers and models
+
+- Date: 2026-12-04
+- Status: Accepted
+- Context:
+  - **Groq** (`https://api.groq.com/openai/v1`):
+    - The Llama 3.x models were shut down on 2026-08-16.
+    - Production text models are `openai/gpt-oss-120b` and `openai/gpt-oss-20b`. Limits on the Developer plan are 30 RPM, 1K RPD, 8K TPM and 200K TPD; the free-plan numbers are only visible in the account (unverified).
+    - Strict `json_schema` works on the gpt-oss models but not while streaming.
+    - It returns 400 for `logprobs`, `logit_bias` or `n` other than 1.
+    - It sends `retry-after` on 429 and has no embeddings endpoint.
+  - **OpenRouter** (`https://openrouter.ai/api/v1`):
+    - `:free` models allow 20 RPM, and 50 requests/day (1,000/day once $10 or more of credits have been bought).
+    - Structured-output support is per endpoint: filter with `supported_parameters` and set `provider.require_parameters: true`.
+    - Some errors come back as **HTTP 200 with an `error` object**.
+    - Every response includes `usage.cost`.
+  - Sources: https://console.groq.com/docs/rate-limits , https://console.groq.com/docs/deprecations , https://console.groq.com/docs/structured-outputs , https://openrouter.ai/docs/api-reference/limits , https://openrouter.ai/docs/api-reference/errors , https://openrouter.ai/docs/features/structured-outputs
+- Decision:
+  - One OpenAI-compatible httpx client with two provider configurations. No `langchain-groq` and no `openai` SDK.
+  - Default `GROQ_MODEL=openai/gpt-oss-120b`, using strict `json_schema` and non-streaming requests.
+  - `OPENROUTER_MODEL` must be a `:free` model. The health check confirms it still exists, is free and supports structured outputs. Only `:free` IDs are ever sent, so a fallback can never incur cost.
+  - An OpenRouter 200 response containing `error` is treated as a failure.
+  - The daily budget assumes about 20 LLM calls per day: two posts at roughly 8 calls each, plus small classification batches. That is well within Groq's limits, and OpenRouter's 50/day covers fallback.
+- Consequences: Model IDs are configuration, never constants. Groq gives no fixed notice before a deprecation (past notices came 2–8 weeks ahead), so the health check fails loudly if a configured model disappears.
+
+## D-009 — Retrieval: Postgres full-text search only, pgvector deferred
+
+- Date: 2026-12-04
+- Status: Accepted
+- Context: Groq has no embeddings API. OpenRouter lists free embedding models, but at least one shows "no public standard endpoint". plan.md §8 allows pgvector only when it provides measurable value. pgvector is available on the Free plan. Sources: https://openrouter.ai/api/v1/embeddings/models , https://supabase.com/docs/guides/database/extensions/pgvector
+- Decision: Retrieval uses a `tsvector` generated column with a GIN index plus metadata filters and hard result limits. T4.9 stays conditional on an evaluation result.
+- Consequences: No embedding dependency or cost. Semantic near-duplicates are handled by the deterministic similarity check (T7.6).
+
+## D-010 — Dashboard authentication
+
+- Date: 2026-12-04
+- Status: Accepted
+- Context: The repository is public, so the Streamlit Community Cloud app is publicly reachable.
+  - `st.login()` (Streamlit ≥1.42, with Authlib ≥1.3.2) supports OIDC providers such as Google and Microsoft, but not generic OAuth.
+  - It has no built-in allowlist, and the identity cookie lasts 30 days.
+  - Sources: https://docs.streamlit.io/develop/api-reference/user/st.login , https://docs.streamlit.io/develop/concepts/connections/authentication
+- Decision:
+  - Use `st.login()` with Google OIDC, plus an `ALLOWED_EMAILS` allowlist checked on every page and again inside every mutating service call (approve, reject, edit, publish).
+  - The LinkedIn OAuth flow is a separate, hand-built authorization-code flow, because `st.login` can't request `w_member_social`.
+- Consequences: A Google OAuth client must be created (added to the credentials tracker).
+
+## D-011 — Images: Pexels primary, Unsplash deferred, SVG via resvg-py
+
+- Date: 2026-12-04
+- Status: Accepted
+- Context:
+  - **Pexels:** 200 requests/hour and 20K/month. Commercial use and modification are allowed, and social-media use is listed as an example. The API requires a prominent Pexels link and photographer credit "when possible". Sources: https://www.pexels.com/api/documentation/ , https://www.pexels.com/license/
+  - **Unsplash:** the API rules require hotlinking the returned URLs for "all uses", and describe the API as being for "non-automated" experiences. Uploading the file to LinkedIn's Images API conflicts with hotlinking. Source: https://help.unsplash.com/en/articles/2511271-guideline-hotlinking-images
+  - **LinkedIn:** the Images API accepts JPG, PNG and GIF, not SVG. Source: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api
+- Decision:
+  - Pexels is the only stock-photo provider at launch.
+  - Unsplash (T6.3) is **blocked** until Unsplash confirms in writing that uploading to LinkedIn is allowed. Building it now would be unusable code (CLAUDE.md §3).
+  - Diagrams are deterministic SVG rendered to PNG with **resvg-py** (0.5.0, abi3 wheels for Windows and manylinux, no Cairo). A bundled OFL-licensed TTF is passed with `skip_system_fonts=True` so output is identical on every platform.
+- Consequences:
+  - resvg-py has a single maintainer, so pin it and keep the renderer behind one function.
+  - Pexels attribution is shown in the dashboard and stored with every image.
+
+## D-012 — Research sources for daily topic discovery
+
+- Date: 2026-12-04
+- Status: Accepted
+- Context: Verified, permitted, free sources:
+  - **GitHub REST.** Search allows 10/min unauthenticated and 30/min authenticated. Whether `GITHUB_TOKEN` can read other public repositories is unverified. Source: https://docs.github.com/en/rest/search/search
+  - **Hugging Face Hub HTTP API.** Anonymous limit 500 requests per 5 minutes. Source: https://huggingface.co/docs/hub/rate-limits
+  - **arXiv API.** At most one request every 3 seconds over a single connection. Metadata is CC0; link to abstracts instead of hosting papers, and include the acknowledgement "Thank you to arXiv for use of its open access interoperability." Source: https://info.arxiv.org/help/api/tou.html
+  - **Verified RSS feeds:** OpenAI news, Google DeepMind blog, Hugging Face blog, LangChain blog, Google Research blog, Google AI blog. Anthropic and Meta AI have no discoverable feed, so they are **not** scraped.
+- Decision:
+  - All sources go through the one httpx client with per-host allowlists (`app/core/security.py`). No `huggingface_hub` dependency.
+  - Untrusted XML from RSS and arXiv is parsed with `defusedxml`, because the stdlib parsers are open to entity-expansion attacks. The dependency is justified in Phase 4.
+  - The arXiv acknowledgement appears in the dashboard footer.
+- Consequences: Feed URLs live in configuration and are re-checked by the health check.
+
+## D-013 — LinkedIn integration constraints
+
+- Date: 2026-12-04
+- Status: Accepted (live verification pending credentials)
+- Context:
+  - **Products and scopes.** "Share on LinkedIn" (`w_member_social`) and "Sign In with LinkedIn using OpenID Connect" (`openid profile`; `sub` from `/v2/userinfo` provides the person ID) are both self-serve. Community Management API is vetted and not needed.
+  - **Posting endpoints.** The versioned Posts and Images APIs list `w_member_social`. However, the Share on LinkedIn page still documents only `ugcPosts`, so whether a Share-only app can call `/rest/posts` and `/rest/images` is unverified.
+  - **Image status.** A `w_member_social`-only token cannot GET image status.
+  - **Tokens.** Access tokens last 60 days, and refresh tokens are partner-only.
+  - **API versions.** Each version is supported for at least one year.
+  - **Rate limits.** 150 member requests per day.
+  - Sources: https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin , https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api , https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api , https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow , https://learn.microsoft.com/en-us/linkedin/marketing/versioning
+- Decision:
+  - **Endpoints.** Target `/rest/images` and `/rest/posts` with a pinned `LinkedIn-Version`. The first live call (T9.7) settles whether a Share on LinkedIn app is allowed to use them. If it isn't, record a new decision before building the `ugcPosts` alternative; don't build both up front.
+  - **Image processing.** Image status can't be polled, so post creation waits a bounded delay after upload. Unverified outcomes are reconciled through the stored post ID.
+  - **Token expiry.** No refresh tokens means the user re-authorizes at least every 60 days. Settings and the health check warn 7 days before expiry.
+  - **Version sunset.** The health check warns when the pinned `LinkedIn-Version` is within 60 days of sunset.
+- Consequences: The manual copy-and-download path (T9.5) is a full production path, used whenever the token has expired or API access is unavailable.

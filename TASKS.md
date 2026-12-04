@@ -38,7 +38,9 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 
 ## Current state (2026-12-04)
 
-- Phase 0 is complete and pushed to https://github.com/Frogdmonk/LinkedIn-automation with CI green. `.env.example` is deferred to T2.1 by design. Phase 1 (documentation research) is in progress.
+- Phase 0 is complete and pushed to https://github.com/Frogdmonk/LinkedIn-automation with CI green. `.env.example` is deferred to T2.1 by design.
+- Phase 1 is complete: decisions D-004 to D-013 and `docs/ARCHITECTURE.md`.
+- Phase 2 has started. Hashing, URL validation and the post lifecycle are done (T2.6, T2.7, part of T2.3 and T2.4). Next: T2.1 config → T2.2 logging → T2.5 schemas → T2.8 migrations (needs a Supabase project).
 - No external credentials have been confirmed yet (see [External dependencies](#external-dependencies--credentials)).
 
 ---
@@ -80,34 +82,37 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 
 Verify every external capability against official documentation. Don't invent API capabilities (plan §23, phase 1). Record limits with the date they were checked.
 
-- [ ] **T1.1 — Verify LangGraph** · deps: T0.6
+- [x] **T1.1 — Verify LangGraph** · deps: T0.6
   - Typed state, conditional edges, `interrupt` for human approval, `PostgresSaver` checkpointer (package, connection requirements, setup call), recursion and step limits.
-- [ ] **T1.2 — Verify Groq and OpenRouter**
+  - 2026-12-04: see D-006 and D-007. langgraph 1.2.25, langgraph-checkpoint-postgres 3.2.1. The default `recursion_limit` is now 10,007, so we set it explicitly. Concurrent `setup()` has a known bug, and the pooler needs `prepare_threshold=None`.
+- [x] **T1.2 — Verify Groq and OpenRouter**
   - Models endpoint, structured-output and JSON-mode support for each model, rate-limit headers, `Retry-After` behaviour, free-tier quotas, and which OpenRouter free models are currently available. Check whether either provider offers an embeddings endpoint (this determines T4.9).
-- [ ] **T1.3 — Verify Supabase**
+  - 2026-12-04: see D-008 and D-009. The Groq Llama models are gone, so the default is `openai/gpt-oss-120b`. **Unverified:** Groq free-plan limits, visible only in the account. OpenRouter `:free` allows 50 requests/day, and its 200-with-error responses must be treated as failures.
+- [x] **T1.3 — Verify Supabase**
   - Free-tier limits (database size, inactivity pause), direct Postgres connection string versus REST API, RPC functions for transactional writes, RLS, and pgvector availability.
-- [ ] **T1.4 — Verify GitHub Actions**
+  - 2026-12-04: see D-006. 500 MB database, pauses after ~7 idle days, no backups on Free. Direct connections are IPv6-only, so the session pooler is required. Use `sb_secret_` keys.
+- [x] **T1.4 — Verify GitHub Actions**
   - Cron behaviour (UTC, delays, default branch only, schedules auto-disabled after 60 days without activity on public repos), concurrency groups, `timeout-minutes`, least-privilege `permissions`, and free minutes for private repos.
-- [ ] **T1.5 — Verify Pexels and Unsplash**
+  - 2026-12-04: see D-005. The repository stays public (user decision), so a keep-alive step and encrypted backups are needed. "Activity" is not defined by GitHub.
+- [x] **T1.5 — Verify Pexels and Unsplash**
   - Rate limits, attribution rules, Unsplash hotlinking requirement and `download_location` tracking, and permitted use on LinkedIn.
-- [ ] **T1.6 — Verify LinkedIn Posts and Images APIs**
+  - 2026-12-04: see D-011. Pexels is fine for LinkedIn. Unsplash's hotlinking rule conflicts with uploading to LinkedIn, so it is deferred.
+- [x] **T1.6 — Verify LinkedIn Posts and Images APIs**
   - Which developer product is needed to post as a member (scope such as `w_member_social`), the OAuth flow, access-token lifetime, whether refresh tokens are available to this app tier, required versioning headers, the Images API upload flow (initialise → upload → image URN), accepted image formats (affects T6.5), and the post creation response containing the post ID.
   - Done when: the result is recorded as "available to us" or "requires approval we don't have".
-- [ ] **T1.7 — Verify permitted research sources**
+  - 2026-12-04: see D-004 and D-013. **Available to us:** Share on LinkedIn and OIDC are self-serve. **Not available:** refresh tokens, so re-authorise every 60 days. **Unverified until the first live call:** whether a Share on LinkedIn app can use `/rest/posts`. ToU §3.1(26) led to the click-to-publish decision.
+- [x] **T1.7 — Verify permitted research sources**
   - GitHub REST API (repository search and releases), Hugging Face Hub API, arXiv API, and RSS feeds from official AI labs and documentation. Record rate limits and terms of use. This defines what daily topic discovery can legally use without LinkedIn scraping.
-- [ ] **T1.8 — Record the architecture decisions in `DECISIONS.md`** · deps: T1.1–T1.7
-  - **D-DB:** how the database is accessed. The LangGraph Postgres checkpointer and the SQL migrations both need a direct Postgres connection, which the Supabase SDK can't provide, and PostgREST has no multi-statement transactions. Recommended: Supabase SDK for application CRUD, Postgres RPC functions for transactional operations (approve, claim generation slot, mark published), and `psycopg` only for the checkpointer and migrations. Document this as the one justified exception to "one database access strategy".
-  - **D-AUTH:** how dashboard users log in. Candidates are Streamlit OIDC login, Supabase Auth, or a single-user secret plus allowlist.
-  - **D-RETRIEVAL:** Postgres full-text search first; pgvector only if evaluation shows a measurable gain (plan §8).
-  - **D-SIMILARITY:** a deterministic originality check (for example, character n-gram shingles with Jaccard similarity) and its thresholds.
-  - **D-SVG-RASTER:** how SVG diagrams become PNG for the LinkedIn upload. The renderer must work on Windows, GitHub runners and Streamlit Cloud without system libraries such as Cairo.
-  - **D-IMAGE-STORAGE:** hotlink for dashboard display (Unsplash requires it); fetch the bytes only when uploading to LinkedIn. No persistent binary storage unless justified.
-  - **D-MODELS:** which model handles which task, with token limits per task.
-  - **D-INJECTION:** the prompt-injection strategy. Wrap untrusted content in delimiters, give LLM calls no tools, and validate every output with a schema before any side effect.
-  - **D-LAYOUT:** deviations from the plan §20 tree, for example merging tiny modules.
-- [ ] **T1.9 — Write `docs/ARCHITECTURE.md`** · deps: T1.8
+  - 2026-12-04: see D-012. Six RSS feeds verified. Anthropic and Meta AI have no feed, so they are not scraped.
+- [x] **T1.8 — Record the architecture decisions in `DECISIONS.md`** · deps: T1.1–T1.7
+  - 2026-12-04: recorded D-004 to D-013, covering publishing, the public repository, database access, the graph, models, retrieval, dashboard auth, images and SVG rendering, research sources and LinkedIn. Deliberately deferred:
+    - D-SIMILARITY: thresholds need evaluation data (T7.6).
+    - D-LAYOUT: recorded only if a deviation happens.
+    - D-INJECTION: the strategy is in ARCHITECTURE.md §7; prompt-level details come in T7.1.
+- [x] **T1.9 — Write `docs/ARCHITECTURE.md`** · deps: T1.8
   - Layers, data flow, graph diagram, persistence, failure modes and free-tier budgets.
   - Done when: the document describes the design, every documented restriction is listed, and no unverified capability is claimed.
+  - 2026-12-04: written, with implemented components marked ✅.
 
 **Phase 1 gate:** every T1.x verification is recorded with its source link and the date it was checked. Any capability that isn't available (likely LinkedIn API access) is flagged in [External dependencies](#external-dependencies--credentials).
 
@@ -121,22 +126,26 @@ Verify every external capability against official documentation. Don't invent AP
 - [ ] **T2.2 — Structured JSON logging** (`app/core/logging.py`) · deps: T2.1
   - JSON formatter, correlation and execution IDs via `contextvars`, and a redaction filter for tokens and keys.
   - Tests: output is valid JSON, secrets are redacted, the correlation ID propagates.
-- [ ] **T2.3 — Exceptions and constants** (`app/core/exceptions.py`, `app/core/constants.py`) · deps: none
+- [/] **T2.3 — Exceptions and constants** (`app/core/exceptions.py`, `app/core/constants.py`) · deps: none
   - A typed exception hierarchy (configuration, provider, rate-limit, validation, budget-exhausted, publishing-uncertain) plus user-safe error messages.
   - Constants include the scoring weights from plan §5 (`0.40/0.30/0.30`), §8 (research score) and §10 (100-point rubric).
-- [ ] **T2.4 — Security utilities** (`app/core/security.py`) · deps: T2.3
+  - 2026-12-04: `AppError` with a safe `user_message`, plus `UnsafeURLError` and `InvalidStatusTransitionError`. Further subclasses and `constants.py` are added together with the code that uses them (CLAUDE.md §3: no unused classes or constants).
+- [/] **T2.4 — Security utilities** (`app/core/security.py`) · deps: T2.3
   - URL validation: scheme allowlist, host allowlist per integration, rejection of private, loopback and link-local IPs after DNS resolution, redirect re-validation, and response size limits. Also text-input sanitisation helpers.
   - Tests: SSRF cases (`127.0.0.1`, `169.254.169.254`, `[::1]`, DNS rebinding to a private address, a redirect to an internal address).
+  - 2026-12-04: `validate_outbound_url` is done, with 100% coverage. It covers loopback, private ranges, link-local and metadata addresses, CGNAT, multicast, IPv6, IPv4-mapped addresses, mixed DNS answers, numeric-host obfuscation and allowlist boundaries. **Remaining:** redirect re-validation and response size limits belong in the shared httpx fetch helper, which needs the httpx dependency pinned `<0.29` (D-006).
 - [ ] **T2.5 — Pydantic schemas** (`app/schemas/*.py`) · deps: T2.3
   - Creator, research source, research post (every engagement field nullable), content pattern, daily brief, generated post (matching the plan §5 JSON example), image and attribution, approval, publishing log, LLM usage, and workflow run.
   - Enums: `PostStatus` (the nine statuses), `ScheduledSlot`, `ProvenanceStatus`, `AccessMethod`, `SourceType`, `ContentFormat` (the ten formats).
   - Tests: valid and invalid payloads, null metrics stay null, hashtag count between 3 and 5.
-- [ ] **T2.6 — Post status state machine** · deps: T2.5
+- [x] **T2.6 — Post status state machine** · deps: T2.5 (only the enum was needed, so done ahead of the rest of T2.5)
   - A pure function for allowed transitions. Publishing requires `approved` or `scheduled` with a valid approval. Editing an approved post moves it back to `pending_review`.
   - Tests: every allowed and forbidden transition.
-- [ ] **T2.7 — Hashing utilities** · deps: none
+  - 2026-12-04: done in `app/schemas/post.py`. All 81 status pairs are tested. `published` is reachable only from `publishing`, and an uncertain outcome stays in `publishing` until reconciled. Approval-hash validity is checked by the approval service (T8.10).
+- [x] **T2.7 — Hashing utilities** · deps: none
   - Content hash, normalised-text hash (Unicode NFKC, case and whitespace folding, URL stripping) and canonical URL normalisation (tracking parameters removed).
   - Tests: deterministic output and the normalisation edge cases.
+  - 2026-12-04: done in `app/core/hashing.py`, 100% coverage.
 - [ ] **T2.8 — SQL migrations** (`app/database/migrations/`) · deps: T1.8, T2.5
   - All tables from plan §12 (`creators`, `research_sources`, `research_posts`, `content_patterns`, `daily_briefs`, `generated_posts`, `images`, `approvals`, `publishing_logs`, `llm_usage`), plus the tables the spec requires elsewhere but doesn't list:
     - `post_versions`: approval invalidation needs versioned text (plan §11).
@@ -255,8 +264,9 @@ Verify every external capability against official documentation. Don't invent AP
 - [ ] **T6.1 — Image provider protocol** (`app/images/base.py`) · deps: T2.5
 - [ ] **T6.2 — Pexels provider** (`app/images/pexels.py`) · deps: T6.1, T1.5
   - Search, metadata, photographer credit and Pexels link.
-- [ ] **T6.3 — Unsplash provider** (`app/images/unsplash.py`) · deps: T6.1, T1.5
+- [!] **T6.3 — Unsplash provider** (`app/images/unsplash.py`) · deps: T6.1, T1.5
   - Hotlinked URLs, `download_location` tracking triggered on selection, attribution with UTM parameters as required.
+  - BLOCKED (D-011): Unsplash's hotlinking rule conflicts with uploading the file to LinkedIn. Build this only after Unsplash confirms in writing that uploading is allowed.
 - [ ] **T6.4 — Visual concept and query generation** · deps: T3.4
   - Topic → central visual concept → 3–5 search phrases. One cheap LLM call, cached per brief.
 - [ ] **T6.5 — SVG diagram generator** (`app/images/svg_generator.py`) · deps: T1.8 (D-SVG-RASTER)
@@ -367,17 +377,18 @@ Shared requirements for every workflow: `uv sync --frozen`, environment validati
 - [ ] **T10.1 — `morning_generation.yml`**: cron `30 2 * * *` (08:00 IST) · deps: T7.11
 - [ ] **T10.2 — `evening_generation.yml`**: cron `30 12 * * *` (18:00 IST) · deps: T7.11
   - Both generation workflows share one concurrency group so they never overlap, and both are idempotent through the slot claim.
-- [ ] **T10.3 — `publish_approved.yml`** · deps: T9.4
-  - Publishes only posts that are `scheduled` and validly approved, with their due time reached.
+- [x] ~~**T10.3 — `publish_approved.yml`**~~: REMOVED 2026-12-04 by user decision D-004 (LinkedIn ToU §3.1(26)). Publishing happens only on a dashboard click. Posts that are `scheduled` and due appear as reminders in the dashboard and the health check.
 - [ ] **T10.4 — `manual_research.yml`** · deps: T4.11
   - Dispatch inputs: source type, limits.
 - [ ] **T10.5 — `health_check.yml`** · deps: T3.6
-  - Database reachable, model IDs available, image providers reachable, LinkedIn token expiry warning, and a check that today's morning and evening runs exist. The daily schedule also keeps the free Supabase project from pausing. Note the 60-day inactivity rule for scheduled workflows on public repositories in OPERATIONS.md.
+  - Database reachable, model IDs available, image providers reachable, LinkedIn token expiry warning, and a check that today's morning and evening runs exist. The daily schedule also keeps the free Supabase project from pausing. Because the repository is public (D-005), it also re-enables the scheduled workflows through the Actions API (job-scoped `actions: write`) and alerts if any were disabled. It also warns 7 days before the LinkedIn token expires and 60 days before the pinned `LinkedIn-Version` sunsets (D-013), and lists `scheduled` posts that are due.
 - [ ] **T10.6 — Secrets hygiene**
   - Secrets configured only in repository settings. None exposed to `pull_request` workflows from forks. No `pull_request_target` with a checkout of untrusted code.
 - [ ] **T10.7 — Verification via `workflow_dispatch`**
   - Run each workflow manually.
   - Verify: the UTC conversion; persistence in Supabase; a second dispatch of the same slot creates no duplicate; a deliberately failed morning run doesn't cause the evening run to create two posts.
+- [ ] **T10.8 — `db_backup.yml` (encrypted weekly backup)** · deps: T2.8 (added by D-005)
+  - Weekly `pg_dump` over the session pooler, encrypted with `BACKUP_ENCRYPTION_KEY` before upload, uploaded as an artifact with short retention. The repository is public, so a plaintext artifact would be downloadable by anyone. Document and test the restore procedure in OPERATIONS.md.
 
 **Phase 10 gate:** every workflow has a successful dispatched run with links recorded here, and the idempotency checks pass.
 
@@ -438,18 +449,19 @@ Integrations without credentials are implemented against their real interface, m
 | Item | Needed by | Status |
 |---|---|---|
 | GitHub repository (public or private; affects Actions minutes and the 60-day schedule rule) | T0.5, Phase 10 | Done: `Frogdmonk/LinkedIn-automation`, default branch `main` |
-| Supabase project + `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, direct DB connection string | T2.8+ | Pending |
+| Supabase project + `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (`sb_secret_…`), session-pooler `SUPABASE_DB_URL` (D-006) | T2.8+ | Pending |
 | `GROQ_API_KEY`, `GROQ_MODEL` | T3.2 | Pending |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | T3.3 | Pending |
 | `PEXELS_API_KEY` | T6.2 | Pending |
 | `UNSPLASH_ACCESS_KEY` (optional) | T6.3 | Pending |
-| LinkedIn developer app with posting permission + `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | Phase 9 | Pending: approval not guaranteed; T9.5 is the fallback |
-| Dashboard identity provider (depends on D-AUTH) | T8.1 | Pending decision |
+| LinkedIn developer app with the self-serve products "Share on LinkedIn" and "Sign In with LinkedIn using OpenID Connect", plus `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` (D-013) | Phase 9 | Pending: no partner approval needed; tokens last 60 days |
+| Google OAuth client for dashboard login, plus `ALLOWED_EMAILS` (D-010) | T8.1 | Pending |
+| `BACKUP_ENCRYPTION_KEY` (D-005) | T10.8 | Pending |
 | Research data: creator list and authorised post exports (CSV/JSON) | T4.5, T4.6 | Pending: the 20,000-post target depends on this |
 
 ## Known risks
 
-1. **LinkedIn API access may not be granted.** The manual copy-and-download path (T9.5) must therefore be production quality, not an afterthought.
+1. **LinkedIn API constraints.** Posting needs only self-serve products, but tokens expire every 60 days with no refresh, and whether a "Share on LinkedIn" app can use `/rest/posts` is unverified until the first live call. The manual copy-and-download path (T9.5) must therefore be production quality, not an afterthought.
 2. **The corpus target depends on data the user supplies.** No compliant method downloads 200 posts each from 100 creators automatically. Coverage must be reported as measured, never estimated.
 3. **Free-tier limits change.** Groq and OpenRouter quotas and free model availability can change without notice. Mitigated by the model check in T3.6, budgets in T3.4 and the health check in T10.5.
 4. **GitHub schedules are best-effort.** Runs can be delayed or skipped, and schedules are disabled after 60 days of inactivity on public repositories. Mitigated by idempotent slot claims, the health-check alert and the OPERATIONS.md runbook.

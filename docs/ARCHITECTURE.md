@@ -1,0 +1,133 @@
+# Architecture
+
+Status: **design baseline, 2026-12-04.** Components are marked ✅ when implemented. Everything else is planned and tracked in `TASKS.md`. The rationale for each decision lives in `DECISIONS.md` (D-nnn references below).
+
+## 1. What the system does
+
+Twice a day (08:00 and 18:00 IST) a scheduled job:
+
+1. researches current GenAI and Agentic AI developments from permitted sources;
+2. picks a topic that differs from recent posts and from the other slot that day;
+3. writes one evidence-grounded LinkedIn draft;
+4. attaches a relevant, properly licensed image or a generated diagram;
+5. validates the draft;
+6. saves it for review.
+
+A human reviews, edits and approves each draft in a Streamlit dashboard. Publishing to LinkedIn happens **only when the user clicks Publish** (D-004). Nothing is ever posted automatically.
+
+## 2. Deployment topology
+
+```
+ GitHub Actions (scheduled + manual)            Streamlit Community Cloud
+ ┌──────────────────────────────────┐           ┌──────────────────────────────┐
+ │ morning_generation  (02:30 UTC)  │           │ Dashboard (st.login + allow- │
+ │ evening_generation  (12:30 UTC)  │           │ list, D-010)                 │
+ │ manual_research     (dispatch)   │           │  • review / edit / approve   │
+ │ health_check        (daily)      │           │  • Publish → resume graph    │
+ │ db_backup           (weekly)     │           │  • copy / download fallback  │
+ │ ci                  (push / PR)  │           └──────────────┬───────────────┘
+ └───────────────┬──────────────────┘                          │
+                 │ Supabase SDK (REST + RPC)  │ psycopg (session pooler, IPv4)
+                 ▼                            ▼
+          ┌────────────────────────────────────────────────┐
+          │ Supabase Postgres (Free): source of truth      │
+          │ app tables · RPC functions · LangGraph         │
+          │ checkpoints · usage and run ledgers            │
+          └────────────────────────────────────────────────┘
+                 │ outbound HTTPS only, allowlisted hosts (SSRF guard ✅)
+                 ▼
+  Groq · OpenRouter · Pexels · GitHub · Hugging Face · arXiv · RSS feeds · LinkedIn
+```
+
+- The dashboard and the scheduled jobs are independent. If the dashboard is asleep (Community Cloud sleeps apps after 12 hours without traffic), generation still runs.
+- No component keeps state on local disk: GitHub runners and Streamlit containers are both ephemeral.
+- The repository is public (D-005). Artifacts never contain secrets or content, and backups are encrypted.
+
+## 3. Layers and modules
+
+| Layer (plan.md §4) | Package | Responsibility |
+|---|---|---|
+| Core | `app/core/` | config, structured logging, errors ✅, hashing ✅, SSRF-safe URL validation ✅ |
+| Schemas | `app/schemas/` | Pydantic domain models and enums, post lifecycle ✅ |
+| Data access | `app/database/` | client factory, repositories, SQL migrations, RPC definitions |
+| LLM | `app/llm/` | provider-independent gateway (Groq primary, OpenRouter `:free` fallback), budgets, usage ledger (D-008) |
+| Research | `app/research/` | ingestion providers, normalisation, dedup, ranking, full-text-search retrieval (D-009, D-012) |
+| Agents | `app/agents/` | creator discovery, research ingestion, engagement intelligence, content intelligence, content generation |
+| Images | `app/images/` | Pexels search, relevance scoring, validation, SVG → PNG diagrams (D-011) |
+| Orchestration | `app/graph/` | typed LangGraph state, nodes, routing, compiled workflow (D-007) |
+| Publishing | `app/publishing/` | LinkedIn OAuth, image upload, post creation, publishing service (D-013) |
+| Services | `app/services/` | approval, content, research and scheduling use-cases called by the UI and the scripts |
+| UI | `app/dashboard/` | Streamlit pages: presentation only, every action calls a service |
+
+Dependency direction: `dashboard → services → (graph, agents, publishing) → (llm, research, images) → (database, schemas, core)`. Lower layers never import higher ones.
+
+## 4. Generation workflow (LangGraph)
+
+```mermaid
+flowchart TD
+    A[load_research_context] --> B[discover_topics]
+    B --> C[prepare_research_brief]
+    C --> D[analyze_content_patterns]
+    D --> E[generate_linkedin_post]
+    E --> F{validate_post<br/>factuality + quality}
+    F -- unsupported claims --> C
+    F -- ok --> G{check_originality}
+    G -- too similar --> E
+    G -- ok --> H[discover_relevant_image]
+    H --> I{validate_image}
+    I -- no valid photo --> J[SVG diagram fallback]
+    I -- ok --> K[save_draft: pending_review]
+    J --> K
+    K --> L[[await_human_approval: interrupt]]
+    L -- user clicks Publish --> M[publish_approved_post]
+    L -- rejected / edited --> N((end))
+```
+
+- **State:** a `TypedDict` holding Pydantic domain models. Each node validates its own inputs and outputs (D-007).
+- **Bounds:** an explicit `recursion_limit`, plus caps on loops back to the brief or generation, LLM calls per run and run duration. Hitting a cap ends the run as `failed`, with a ledger row and a dead letter.
+- **Persistence:** the Postgres checkpointer through a psycopg connection we create (`prepare_threshold=None`, session pooler). `thread_id = post-{date}-{slot}`.
+- **Approval:** the scheduled job stops at the interrupt. A Publish click in the dashboard resumes the same thread with `Command(resume=…)`. The resumed node re-runs, so everything before `interrupt()` is idempotent.
+- **Slot idempotency:** before the graph starts, an RPC claims the `(generation_date, slot)` row, which has a unique constraint. A rerun resumes the existing thread or exits. The evening job never creates a morning post.
+
+## 5. Data and integrity rules
+
+- All writes that must be atomic (claim slot, approve, invalidate on edit, start and finish publish) are Postgres functions called by RPC (D-006).
+- Approvals store the version, text hash and image ID. Any edit creates a new version and invalidates the approval. Approval history is append-only.
+- Research records carry provenance (source URL, collection method and time, permission status, retrieval status). Unavailable engagement metrics are `NULL`, never estimated.
+- Deduplication order: source ID → canonical URL ✅ → content hash ✅ → normalised-text hash ✅, backed by unique constraints.
+- Retrieval uses full-text search with metadata filters and hard limits. The LLM only ever sees the top-K records, never the 20K-record corpus.
+
+## 6. LLM gateway
+
+- One OpenAI-compatible httpx client and two provider profiles. Model IDs are configuration and are checked against the providers' `/models` endpoints by the health check.
+- Structured output uses strict `json_schema` (Groq gpt-oss), then a bounded retry, then a controlled repair, then a recorded failure.
+- On HTTP 429: honour `retry-after`, then exponential backoff with jitter, then fall back only while the fallback budget allows. Retries are always bounded.
+- A daily request and token budget is enforced from the `llm_usage` ledger. Once exhausted, non-essential tasks stop and deterministic work continues.
+- Deterministic work never calls an LLM: dedup, scoring, validation, scheduling.
+
+## 7. Security model
+
+| Threat | Control |
+|---|---|
+| SSRF through imported URLs or feeds | `validate_outbound_url` ✅: https only, no credentials, host allowlists, every resolved address must be public. Redirects are re-validated in the HTTP layer. |
+| Prompt injection from research content | External text is delimited as data, LLM calls have no tools, outputs are schema-validated before any side effect, and publishing sits behind a separate permission check. |
+| Unauthorised publishing | Dashboard login plus allowlist, re-checked in services. Publishing requires a valid approval hash and an explicit click (D-004, D-010). |
+| Secret leakage | Secrets live in environment variables or secret stores and are held as `SecretStr`. A log redaction filter strips them. Artifacts contain no content. The secret-file ignore test ✅ guards against commits. |
+| Duplicate or uncertain publishing | Idempotency key per attempt, unique `external_post_id`, and reconciliation before any retry. |
+
+## 8. Free-tier budgets
+
+| Service | Limit relied on | Expected use |
+|---|---|---|
+| Groq | Developer-plan figures: 1K RPD, 200K TPD per model (free-plan figures unverified) | ~20 requests/day |
+| OpenRouter `:free` | 20 RPM, 50 RPD | fallback only |
+| Pexels | 200/hour, 20K/month | ~10–20/day |
+| Supabase Free | 500 MB DB, 5 GB egress, pauses after ~7 days idle | daily activity from the jobs; retention policy keeps the DB under the cap |
+| GitHub Actions | free for public repositories | ~5 runs/day |
+| LinkedIn | 150 member requests/day, 60-day tokens | ≤ 2 posts/day |
+
+## 9. Known constraints
+
+- LinkedIn: whether a "Share on LinkedIn" app may call `/rest/posts` and `/rest/images` must be confirmed with the first live call (T9.7). Tokens need manual re-authorisation every 60 days.
+- The 100-creator, 20K-post research corpus depends on data the user supplies or exports. No compliant automated route exists to fetch it from LinkedIn.
+- GitHub schedules are best-effort: they can be delayed or dropped, and the 60-day public-repository rule applies (D-005).
