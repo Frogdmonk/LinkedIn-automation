@@ -42,6 +42,49 @@ class MigrationError(AppError):
     default_user_message = "The database schema could not be updated."
 
 
+class ProviderError(AppError):
+    """An LLM provider call failed. `retryable` says whether the same call may succeed later."""
+
+    default_user_message = "The AI provider request failed."
+
+    def __init__(self, message: str, *, retryable: bool, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+        self.status_code = status_code
+
+
+class RateLimitedError(ProviderError):
+    """HTTP 429 from a provider. `retry_after` is the server-requested wait, if any."""
+
+    def __init__(self, message: str, *, retry_after: float | None) -> None:
+        super().__init__(message, retryable=True, status_code=429)
+        self.retry_after = retry_after
+
+
+class InvalidOutputError(AppError):
+    """Model output failed structured-output validation."""
+
+    default_user_message = "The AI response was not in the expected format."
+
+
+class BudgetExhaustedError(AppError):
+    """The daily LLM request budget is used up for every eligible provider."""
+
+    default_user_message = "Today's AI usage budget is exhausted."
+
+
+class RequestTooLargeError(AppError):
+    """The prompt plus output allowance exceeds every provider's per-request ceiling."""
+
+    default_user_message = "The request is too large for the AI provider."
+
+
+class LLMUnavailableError(AppError):
+    """Every provider failed for this request."""
+
+    default_user_message = "The AI providers are currently unavailable."
+
+
 class UnsafeURLError(AppError):
     """An outbound URL failed SSRF / allowlist validation."""
 

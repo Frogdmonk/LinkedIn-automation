@@ -14,7 +14,15 @@ from pathlib import Path
 from typing import Self
 from urllib.parse import urlsplit
 
-from pydantic import HttpUrl, SecretStr, ValidationError, field_validator, model_validator
+from pydantic import (
+    HttpUrl,
+    PositiveFloat,
+    PositiveInt,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.exceptions import ConfigurationError
@@ -69,6 +77,13 @@ class Settings(BaseSettings):
 
     openrouter_api_key: SecretStr | None = None
     openrouter_model: str | None = None
+
+    # Budgets sit below the providers' free limits, leaving headroom (D-008, D-014).
+    groq_daily_request_limit: PositiveInt = 900  # provider limit: 1,000/day
+    openrouter_daily_request_limit: PositiveInt = 45  # provider limit: 50/day (free tier)
+    groq_max_request_tokens: PositiveInt = 6_000  # provider limit: 8,000 tokens/minute
+    openrouter_max_request_tokens: PositiveInt = 32_000
+    llm_timeout_seconds: PositiveFloat = 60.0
 
     @field_validator("supabase_url")
     @classmethod

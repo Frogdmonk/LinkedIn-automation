@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 from typing import TextIO
 
 REDACTED = "[REDACTED]"
+_QUIET_LIBRARIES = ("httpx", "httpcore", "hpack")
 _MIN_SECRET_LENGTH = 8  # shorter values would cause false-positive redactions
 
 _execution_id: ContextVar[str | None] = ContextVar("execution_id", default=None)
@@ -92,6 +93,9 @@ def configure_logging(
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level)
+    # HTTP libraries log every request URL at INFO; URLs can carry tokens in query strings.
+    for noisy in _QUIET_LIBRARIES:
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
 @contextmanager

@@ -223,3 +223,14 @@ The external facts behind these decisions were checked against official document
   3. **Excluded:** CC BY, BY-SA, NC and ND licences, and Wikimedia Commons. Revisit with a new decision if photo coverage is too thin.
   4. The dashboard footer credits Openverse without implying endorsement.
 - Consequences: The `images.provider` check allows only `generated` and `openverse`, and `license_code` allows only `original`, `cc0` and `pdm`. Pexels and `PEXELS_API_KEY` are dropped from the plan, along with the Unsplash task (T6.3).
+
+## D-016 — LLM module layout: one OpenAI-compatible provider class
+
+- Date: 2026-12-04
+- Status: Accepted
+- Context: plan.md §20 sketches `groq_provider.py` and `openrouter_provider.py`. Both services expose the same OpenAI-compatible chat-completions protocol (D-008) and differ only in base URL, key, model, ceilings, one routing field in the body and one attribution header.
+- Decision:
+  - `app/llm/providers.py` holds one `OpenAICompatibleProvider` plus `build_providers()`, which configures it twice: Groq first, then OpenRouter.
+  - Provider-specific behaviour is data in `ProviderConfig`. The one behavioural difference is the health check: OpenRouter's model must be `:free` and support structured outputs, Groq's must be active.
+  - The rest of the module: `base.py` (types), `structured.py` (strict schema and parsing), `gateway.py` (retries, fallback, pacing, repair, budget routing), `usage_tracker.py` (ledger and daily budgets).
+- Consequences: Adding another OpenAI-compatible provider means adding a config entry, not a module. A provider with a different protocol would need its own class implementing the `ChatProvider` protocol, and the gateway would be unchanged.

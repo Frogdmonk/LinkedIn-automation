@@ -41,7 +41,8 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 - Phase 0 is complete and pushed to https://github.com/Frogdmonk/LinkedIn-automation with CI green. `.env.example` is deferred to T2.1 by design.
 - Phase 1 is complete: decisions D-004 to D-013 and `docs/ARCHITECTURE.md`.
 - **Phase 2 complete** (gate passed). The schema is live on Supabase, with repositories for research, creators and usage.
-- Next: Phase 3, the LLM gateway.
+- **Phase 3 complete** (gate passed). The LLM gateway works, with Groq as primary and OpenRouter as fallback, both verified live.
+- Next: Phase 4, the research engine.
 - Credentials: Supabase, Groq and OpenRouter are all configured and verified live.
 
 ---
@@ -137,7 +138,7 @@ Verify every external capability against official documentation. Don't invent AP
 - [/] **T2.4 — Security utilities** (`app/core/security.py`) · deps: T2.3
   - URL validation: scheme allowlist, host allowlist per integration, rejection of private, loopback and link-local IPs after DNS resolution, redirect re-validation, and response size limits. Also text-input sanitisation helpers.
   - Tests: SSRF cases (`127.0.0.1`, `169.254.169.254`, `[::1]`, DNS rebinding to a private address, a redirect to an internal address).
-  - 2026-12-04: the remaining redirect and size-limit work moves into the shared httpx client built in T3.1, its first consumer.
+  - 2026-12-04: the shared httpx client (`app/core/http.py`: explicit timeouts, no implicit redirects) was built in Phase 3. Redirect re-validation and response size limits arrive with the safe fetch helper in T4.2, which is the first code to fetch user-supplied or third-party URLs.
   - 2026-12-04: `validate_outbound_url` is done, with 100% coverage. It covers loopback, private ranges, link-local and metadata addresses, CGNAT, multicast, IPv6, IPv4-mapped addresses, mixed DNS answers, numeric-host obfuscation and allowlist boundaries. **Remaining:** redirect re-validation and response size limits belong in the shared httpx fetch helper, which needs the httpx dependency pinned `<0.29` (D-006).
 - [/] **T2.5 — Pydantic schemas** (`app/schemas/*.py`) · deps: T2.3
   - Creator, research source, research post (every engagement field nullable), content pattern, daily brief, generated post (matching the plan §5 JSON example), image and attribution, approval, publishing log, LLM usage, and workflow run.
@@ -193,12 +194,12 @@ Verify every external capability against official documentation. Don't invent AP
 
 ## Phase 3 — LLM gateway
 
-- [ ] **T3.1 — Provider protocol** (`app/llm/base.py`) · deps: T2.5
+- [x] **T3.1 — Provider protocol** (`app/llm/base.py`) · deps: T2.5
   - Request and response models: messages, schema, `max_tokens`, timeout, task name; then text or parsed object, token counts, latency, provider and model.
-- [ ] **T3.2 — Groq provider** (`app/llm/groq_provider.py`) · deps: T3.1, T1.2
-- [ ] **T3.3 — OpenRouter provider** (`app/llm/openrouter_provider.py`) · deps: T3.1, T1.2
+- [x] **T3.2 — Groq provider** (in `app/llm/providers.py`, D-016) · deps: T3.1, T1.2
+- [x] **T3.3 — OpenRouter provider** (in `app/llm/providers.py`, D-016) · deps: T3.1, T1.2
   - Each provider uses one shared, pooled HTTP client, maps errors to the typed exceptions, parses rate-limit headers, and handles models with and without native structured output (D-MODELS).
-- [ ] **T3.4 — Gateway** (`app/llm/gateway.py`) · deps: T3.2, T3.3
+- [x] **T3.4 — Gateway** (`app/llm/gateway.py`) · deps: T3.2, T3.3
   - Primary and fallback selection from configuration.
   - On HTTP 429: honour `Retry-After`, then exponential backoff with jitter.
   - Bounded retries, never infinite.
@@ -206,16 +207,33 @@ Verify every external capability against official documentation. Don't invent AP
   - Structured-output validation → bounded retry → controlled repair → recorded failure.
   - Per-task token limits.
   - Daily request and token budget enforcement; `BudgetExhausted` stops non-essential tasks only (plan §15).
-- [ ] **T3.5 — Usage tracker** (`app/llm/usage_tracker.py`) · deps: T3.4, T2.10
+- [x] **T3.5 — Usage tracker** (`app/llm/usage_tracker.py`) · deps: T3.4, T2.10
   - Write every call to `llm_usage` (provider, model, task, tokens, duration, status, estimated cost) and expose budget queries.
-- [ ] **T3.6 — Model availability and health check** · deps: T3.4
+- [x] **T3.6 — Model availability and health check** · deps: T3.4
   - Validate configured model IDs against each provider's models endpoint before production runs. Used by `health_check.yml`.
-- [ ] **T3.7 — Test provider and gateway tests** · deps: T3.4
+- [x] **T3.7 — Test provider and gateway tests** · deps: T3.4
   - A deterministic fake provider used only in tests.
   - Tests: 429 with `Retry-After`, timeout, malformed JSON, schema violation then repair, primary failure → fallback, exhausted fallback budget, exhausted daily budget, no infinite loop.
   - One `live`-marked smoke test per provider, skipped in CI.
 
 **Phase 3 gate:** gateway tests green. Live smoke tests run manually once per provider with the result recorded here, or marked `[!]` if credentials are pending.
+
+✅ **Phase 3 gate passed 2026-12-04.** Notes:
+- **Implementation:** one `OpenAICompatibleProvider` configured for Groq and OpenRouter (D-016).
+  - Errors map to typed exceptions: 429 with `retry-after`; 5xx, timeouts and transport errors are retryable; 4xx is not; OpenRouter's 200-with-error body is handled.
+  - Groq's remaining-token headers are parsed for pacing.
+  - A reasoning-token allowance (1,024) is added to `max_tokens`.
+- **Gateway:**
+  - Order is Groq, then OpenRouter, skipping a provider whose daily budget or per-request token ceiling (Groq 6K, OpenRouter 32K) rules it out.
+  - Retries: at most 3 attempts per provider, with exponential backoff and full jitter; `retry-after` is honoured up to 30s, beyond that it falls back.
+  - Structured output goes through a strict JSON schema with inlined `$ref`s, every object closed and every field required (optional fields nullable). There is one repair attempt with validator feedback, and truncated output is treated as invalid.
+  - If every provider is out of budget it raises `BudgetExhaustedError`; if the request is too large for all of them, `RequestTooLargeError`; otherwise `LLMUnavailableError`.
+- **Budgets:** `UsageTracker` keeps daily budgets from 00:00 UTC (Groq 900, OpenRouter 45). Optional tasks stop at a 20% reserve. If the budget can't be determined because the database is down, it fails safe. A failed ledger write is logged and the call is still counted locally.
+- **Health check:** `scripts/run_health_check.py` checks the database and each model: Groq's must be active; OpenRouter's must be `:free`, priced at 0 and support structured outputs. All healthy.
+- **Tests:**
+  - 319 unit tests (347 including integration), 100% coverage.
+  - Live (`uv run pytest -m live tests/live`): 5 of 5 passed. Groq `openai/gpt-oss-120b` and OpenRouter `nvidia/nemotron-3.5-super-vl:free` both returned strict schema-valid output, including `minItems`, `maxItems` and nullable fields. Usage was persisted to Supabase and cleaned up.
+- **Logging:** httpx and httpcore request logs are quietened to WARNING, because URLs can carry tokens.
 
 ---
 

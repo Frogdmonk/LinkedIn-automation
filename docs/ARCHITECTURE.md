@@ -50,7 +50,7 @@ A human reviews, edits and approves each draft in a Streamlit dashboard. Publish
 | Core | `app/core/` | config, structured logging, errors ✅, hashing ✅, SSRF-safe URL validation ✅ |
 | Schemas | `app/schemas/` | Pydantic domain models and enums, post lifecycle ✅ |
 | Data access | `app/database/` | pooler-safe connection ✅, checksummed migrations ✅, initial schema ✅, repositories, RPC definitions |
-| LLM | `app/llm/` | provider-independent gateway (Groq primary, OpenRouter `:free` fallback), budgets, usage ledger (D-008) |
+| LLM | `app/llm/` | provider-independent gateway ✅ (Groq primary, OpenRouter `:free` fallback), budgets ✅, usage ledger ✅, model health check ✅ (D-008, D-016) |
 | Research | `app/research/` | ingestion providers, normalisation, dedup, ranking, full-text-search retrieval (D-009, D-012) |
 | Agents | `app/agents/` | creator discovery, research ingestion, engagement intelligence, content intelligence, content generation |
 | Images | `app/images/` | generated SVG → PNG visuals (primary), Openverse CC0/PDM search, relevance scoring, validation (D-011, D-015) |
