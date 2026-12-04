@@ -1,0 +1,63 @@
+"""Creator registry (plan.md §5 Agent 1)."""
+
+from collections.abc import Sequence
+
+from supabase import Client
+
+from app.database.repositories.base import execute, page_bounds
+from app.schemas.creator import CreatorIn, CreatorSummary
+
+_SUMMARY_COLUMNS = (
+    "id,display_name,profile_url,relevance_score,access_status,last_verified_at,"
+    "creator_categories(category)"
+)
+
+
+class CreatorRepository:
+    def __init__(self, client: Client) -> None:
+        self._client = client
+
+    def upsert_creators(self, creators: Sequence[CreatorIn]) -> int:
+        """Insert or update creators by canonical profile URL and add their categories.
+
+        Two requests, not atomic. A failure between them leaves a creator without some
+        categories, and re-running the import repairs it because both steps are idempotent.
+        Categories are only ever added, never removed.
+        """
+        by_url = {c.profile_url: c for c in creators}
+        if not by_url:
+            return 0
+        rows = [c.model_dump(mode="json", exclude={"categories"}) for c in by_url.values()]
+        response = execute(self._client.table("creators").upsert(rows, on_conflict="profile_url"))
+        ids = {row["profile_url"]: row["id"] for row in response.data}
+        category_rows = [
+            {"creator_id": ids[url], "category": category.value}
+            for url, creator in by_url.items()
+            for category in sorted(creator.categories)
+        ]
+        execute(
+            self._client.table("creator_categories").upsert(
+                category_rows, on_conflict="creator_id,category", ignore_duplicates=True
+            )
+        )
+        return len(rows)
+
+    def list_creators(self, *, offset: int = 0, limit: int = 50) -> list[CreatorSummary]:
+        """Creators by relevance, paginated (never an unbounded query)."""
+        start, end = page_bounds(offset, limit)
+        response = execute(
+            self._client.table("creators")
+            .select(_SUMMARY_COLUMNS)
+            .order("relevance_score", desc=True, nullsfirst=False)
+            .order("display_name")
+            .range(start, end)
+        )
+        return [
+            CreatorSummary.model_validate(
+                {
+                    **{k: v for k, v in row.items() if k != "creator_categories"},
+                    "categories": [c["category"] for c in row["creator_categories"]],
+                }
+            )
+            for row in response.data
+        ]

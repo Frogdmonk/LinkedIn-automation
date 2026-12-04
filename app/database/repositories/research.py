@@ -1,0 +1,111 @@
+"""Research sources and posts (plan.md §5 Agent 2, §8)."""
+
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from supabase import Client
+
+from app.core.hashing import canonicalize_url, content_hash, normalized_text_hash
+from app.database.repositories.base import MAX_PAGE_SIZE, execute
+from app.schemas.research import ResearchPostHit, ResearchPostIn, ResearchSourceIn
+
+INSERT_BATCH_SIZE = 200
+# Columns that are unique in research_posts; a row repeating any of them is a duplicate.
+_UNIQUE_POST_KEYS = ("platform_post_id", "canonical_url", "content_hash", "normalized_hash")
+_HIT_COLUMNS = "id,content,topic,source_url,post_date,engagement_score,quality_score"
+
+
+@dataclass(frozen=True, slots=True)
+class InsertResult:
+    submitted: int
+    inserted: int
+
+    @property
+    def skipped_duplicates(self) -> int:
+        return self.submitted - self.inserted
+
+
+def post_row(post: ResearchPostIn) -> dict[str, Any]:
+    """Serialise a post with its derived dedup keys (canonical URL and both hashes)."""
+    row = post.model_dump(mode="json")
+    row["canonical_url"] = canonicalize_url(post.source_url) if post.source_url else None
+    row["content_hash"] = content_hash(post.content)
+    row["normalized_hash"] = normalized_text_hash(post.content)
+    return row
+
+
+def dedupe_rows(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop rows that repeat any unique key of an earlier row in the batch. O(n) with sets."""
+    seen: set[tuple[str, Any]] = set()
+    unique: list[dict[str, Any]] = []
+    for row in rows:
+        keys = {(key, row[key]) for key in _UNIQUE_POST_KEYS if row.get(key) is not None}
+        if keys.isdisjoint(seen):
+            seen |= keys
+            unique.append(row)
+    return unique
+
+
+def _batches(rows: Sequence[dict[str, Any]], size: int) -> Iterator[Sequence[dict[str, Any]]]:
+    for start in range(0, len(rows), size):
+        yield rows[start : start + size]
+
+
+class ResearchRepository:
+    def __init__(self, client: Client) -> None:
+        self._client = client
+
+    def upsert_sources(self, sources: Sequence[ResearchSourceIn]) -> dict[str, UUID]:
+        """Insert or refresh sources keyed by canonical URL. Returns canonical URL → ID.
+
+        A re-ingested source is overwritten with the latest retrieval, which is the
+        authoritative copy.
+        """
+        rows = {
+            canonicalize_url(s.source_url): {
+                **s.model_dump(mode="json"),
+                "canonical_url": canonicalize_url(s.source_url),
+            }
+            for s in sources
+        }
+        if not rows:
+            return {}
+        response = execute(
+            self._client.table("research_sources").upsert(
+                list(rows.values()), on_conflict="canonical_url"
+            )
+        )
+        return {row["canonical_url"]: UUID(row["id"]) for row in response.data}
+
+    def insert_new_posts(self, posts: Sequence[ResearchPostIn]) -> InsertResult:
+        """Insert posts, skipping duplicates on any unique key, in batches."""
+        rows = dedupe_rows([post_row(p) for p in posts])
+        inserted = 0
+        for batch in _batches(rows, INSERT_BATCH_SIZE):
+            response = execute(self._client.rpc("insert_research_posts", {"p_rows": list(batch)}))
+            inserted += int(response.data)
+        return InsertResult(submitted=len(posts), inserted=inserted)
+
+    def search_posts(
+        self, query: str, *, limit: int = 20, include_samples: bool = False
+    ) -> list[ResearchPostHit]:
+        """Full-text search (D-009), best engagement first, bounded result size.
+
+        Sample fixtures are excluded unless explicitly requested, so they can never reach
+        generation as if they were real data (CLAUDE.md §4).
+        """
+        request = (
+            self._client.table("research_posts")
+            .select(_HIT_COLUMNS)
+            .text_search("fts", query, options={"type": "plain", "config": "english"})
+        )
+        if not include_samples:
+            request = request.eq("is_sample", False)
+        response = execute(
+            request.order("engagement_score", desc=True, nullsfirst=False).limit(
+                max(1, min(limit, MAX_PAGE_SIZE))
+            )
+        )
+        return [ResearchPostHit.model_validate(row) for row in response.data]

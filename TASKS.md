@@ -40,8 +40,9 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 
 - Phase 0 is complete and pushed to https://github.com/Frogdmonk/LinkedIn-automation with CI green. `.env.example` is deferred to T2.1 by design.
 - Phase 1 is complete: decisions D-004 to D-013 and `docs/ARCHITECTURE.md`.
-- Phase 2 in progress. Done: T2.1, T2.2, T2.6, T2.7, T2.8, T2.9 and T2.11, plus part of T2.3, T2.4 and T2.10. **The schema is live on Supabase.** Next: T2.5 Pydantic schemas, then the T2.10 repositories, which need the Supabase SDK.
-- Credentials: Supabase and Groq are configured and verified. OpenRouter is pending (see [External dependencies](#external-dependencies--credentials)).
+- **Phase 2 complete** (gate passed). The schema is live on Supabase, with repositories for research, creators and usage.
+- Next: Phase 3, the LLM gateway.
+- Credentials: Supabase, Groq and OpenRouter are all configured and verified live.
 
 ---
 
@@ -136,11 +137,13 @@ Verify every external capability against official documentation. Don't invent AP
 - [/] **T2.4 — Security utilities** (`app/core/security.py`) · deps: T2.3
   - URL validation: scheme allowlist, host allowlist per integration, rejection of private, loopback and link-local IPs after DNS resolution, redirect re-validation, and response size limits. Also text-input sanitisation helpers.
   - Tests: SSRF cases (`127.0.0.1`, `169.254.169.254`, `[::1]`, DNS rebinding to a private address, a redirect to an internal address).
+  - 2026-12-04: the remaining redirect and size-limit work moves into the shared httpx client built in T3.1, its first consumer.
   - 2026-12-04: `validate_outbound_url` is done, with 100% coverage. It covers loopback, private ranges, link-local and metadata addresses, CGNAT, multicast, IPv6, IPv4-mapped addresses, mixed DNS answers, numeric-host obfuscation and allowlist boundaries. **Remaining:** redirect re-validation and response size limits belong in the shared httpx fetch helper, which needs the httpx dependency pinned `<0.29` (D-006).
-- [ ] **T2.5 — Pydantic schemas** (`app/schemas/*.py`) · deps: T2.3
+- [/] **T2.5 — Pydantic schemas** (`app/schemas/*.py`) · deps: T2.3
   - Creator, research source, research post (every engagement field nullable), content pattern, daily brief, generated post (matching the plan §5 JSON example), image and attribution, approval, publishing log, LLM usage, and workflow run.
   - Enums: `PostStatus` (the nine statuses), `ScheduledSlot`, `ProvenanceStatus`, `AccessMethod`, `SourceType`, `ContentFormat` (the ten formats).
   - Tests: valid and invalid payloads, null metrics stay null, hashtag count between 3 and 5.
+  - 2026-12-04: done for research sources and posts (nullable metrics that need an observation time, validated URLs), creators (canonical profile URL, at least one category), the LLM usage ledger, and `PostStatus`. A drift-guard test checks 11 enums against the SQL CHECK lists. **Deferred to their phases** so no schema exists without a consumer: brief and generated post (T7.x), image (T6.x), approval (T8.10), publishing (T9.x), workflow run (T5.5).
 - [x] **T2.6 — Post status state machine** · deps: T2.5 (only the enum was needed, so done ahead of the rest of T2.5)
   - A pure function for allowed transitions. Publishing requires `approved` or `scheduled` with a valid approval. Editing an approved post moves it back to `pending_review`.
   - Tests: every allowed and forbidden transition.
@@ -172,16 +175,19 @@ Verify every external capability against official documentation. Don't invent AP
 - [x] **T2.9 — Migration runner** (`scripts/migrate_database.py`) · deps: T2.8
   - Ordered, tracked in a `schema_migrations` table, run explicitly (never at app startup), with a dry-run mode.
   - 2026-12-04: `app/database/migrator.py`. Each migration runs in its own transaction and is recorded with a SHA-256 checksum. The runner rejects an applied migration that has been modified or is missing, and a new migration numbered behind an applied one. A Postgres advisory lock serialises runs, and a failed migration reports its SQLSTATE plus the server message (never connection text). Unit tests, and integration tests run in a rolled-back schema.
-- [/] **T2.10 — Database client and repositories** (`app/database/client.py`, `app/database/repositories/`) · deps: T2.8
+- [x] **T2.10 — Database client and repositories** (`app/database/client.py`, `app/database/repositories/`) · deps: T2.8
   - One client factory that is injected, never created inside agents (CLAUDE.md §6). Focused repositories (creators, research, posts and approvals, images, publishing, usage, runs) with pagination, bulk upsert and explicit column lists.
   - Tests: an integration test against a disposable database or local Supabase (marker `integration`), plus unit tests with the client mocked at the boundary.
-  - 2026-12-04 (partial): `connect_postgres()` is done. It uses the pooler-safe `prepare_threshold=None`, and connection failures raise `DatabaseUnavailableError` carrying only the class and SQLSTATE. The security requirement below is tested. **Remaining:** the Supabase SDK client (`supabase` with `httpx<0.29`) and the repositories.
+  - 2026-12-04: `create_supabase_client()` (supabase 2.34.1 with httpx 0.28.1, `sb_secret_` key verified live), plus `ResearchRepository`, `CreatorRepository` and `UsageRepository`. A shared `execute()` turns PostgREST and httpx failures into `RepositoryError` or `DatabaseUnavailableError` and drops error `details`, which can echo row values. Post dedup uses Python sets within a batch plus the `insert_research_posts` RPC (`ON CONFLICT DO NOTHING` across all four unique keys, migration 0002). FTS search excludes sample rows by default. All queries are paginated and capped at 100 rows. Live integration tests clean up after themselves (verified: 0 rows left). Repositories for posts, approvals, publishing and runs come with their RPC-backed services (T5.5, T7.9, T8.10, T9.4).
+  - Earlier: `connect_postgres()` is done. It uses the pooler-safe `prepare_threshold=None`, and connection failures raise `DatabaseUnavailableError` carrying only the class and SQLSTATE. The security requirement below is tested. **Remaining:** the Supabase SDK client (`supabase` with `httpx<0.29`) and the repositories.
   - **Security requirement (incident 2026-12-04):** psycopg connection errors can echo fragments of the password, for example in an `invalid percent-encoded token` message, and the log redactor only catches the full DSN. The client must catch `psycopg.Error` at the connection boundary and log or raise only the error class and SQLSTATE, never `str(exc)`. Add a test that feeds in a malformed DSN.
 - [x] **T2.11 — `docs/DATABASE.md`** · deps: T2.8
   - Entity-relationship overview, constraints, indexes, RLS, retention policy and how to apply migrations.
   - 2026-12-04: written. The retention policy itself is defined in Phase 4.
 
 **Phase 2 gate:** phase gate green, migrations applied to a real Supabase project, repository integration tests pass.
+
+✅ **Phase 2 gate passed 2026-12-04:** 269 tests, 100% coverage, migrations 0001 and 0002 live, repository integration tests green against Supabase. Deliberate deferrals are noted under T2.3, T2.4 and T2.5.
 
 ---
 
@@ -459,7 +465,7 @@ Integrations without credentials are implemented against their real interface, m
 | GitHub repository (public or private; affects Actions minutes and the 60-day schedule rule) | T0.5, Phase 10 | Done: `Frogdmonk/LinkedIn-automation`, default branch `main` |
 | Supabase project + `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (`sb_secret_…`), session-pooler `SUPABASE_DB_URL` (D-006) | T2.8+ | Partial: `SUPABASE_URL` is set; still need `SUPABASE_SECRET_KEY` and `SUPABASE_DB_URL` |
 | `GROQ_API_KEY`, `GROQ_MODEL` | T3.2 | Done: in local `.env` and verified live (D-014). Rotate it, because it was pasted in chat, then add it as an Actions secret in Phase 10 |
-| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | T3.3 | Model chosen 2026-12-04: `nvidia/nemotron-3.5-super-vl:free` (served by NVIDIA, structured outputs, 1M context). The key is not yet saved in `.env` |
+| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | T3.3 | Done: `nvidia/nemotron-3.5-super-vl:free`, verified live 2026-12-04 (strict json_schema output, $0). Free tier allows 50 requests/day. The model uses roughly 300 hidden reasoning tokens per call, so set `max_tokens` generously |
 | Openverse: no key needed (optional free registration raises limits) | T6.2 | Not needed |
 | LinkedIn developer app with the self-serve products "Share on LinkedIn" and "Sign In with LinkedIn using OpenID Connect", plus `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` (D-013) | Phase 9 | Pending: no partner approval needed; tokens last 60 days |
 | Google OAuth client for dashboard login, plus `ALLOWED_EMAILS` (D-010) | T8.1 | Pending |

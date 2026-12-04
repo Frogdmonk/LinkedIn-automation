@@ -30,6 +30,12 @@ class DatabaseUnavailableError(AppError):
     default_user_message = "The database is currently unavailable."
 
 
+class RepositoryError(AppError):
+    """A database request was rejected (constraint, permission, malformed query)."""
+
+    default_user_message = "The data could not be saved or loaded."
+
+
 class MigrationError(AppError):
     """A schema migration is invalid, was modified after being applied, or failed."""
 
