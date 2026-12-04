@@ -18,7 +18,7 @@ ENV_VARS = (
     "PEXELS_API_KEY",
 )
 SECRET = "sb_secret_TOPSECRETVALUE123"  # noqa: S105 - fake value used to test redaction
-DB_URL = "postgresql://postgres.ref:pw-SECRET@aws-0-x.pooler.supabase.com:5432/postgres"
+DB_URL = "postgresql://postgres.abc:pw-SECRET@aws-0-x.pooler.supabase.com:5432/postgres"
 
 
 @pytest.fixture(autouse=True)
@@ -104,3 +104,59 @@ def test_invalid_values_raise_without_leaking_input(
     assert "LEAKED_VALUE" not in message
     assert excinfo.value.__cause__ is None
     assert excinfo.value.__suppress_context__ is True
+
+
+class TestDatabaseUrlValidation:
+    @pytest.mark.parametrize(
+        "dsn",
+        [
+            # Supabase template placeholder left around the password.
+            "postgresql://postgres.abc:[LEAKED_VALUE]@aws-1-x.pooler.supabase.com:5432/postgres",
+            # Raw "%" that is not a valid percent-escape.
+            "postgresql://postgres.abc:LEAKED_VALUE%-G+@aws-1-x.pooler.supabase.com:5432/postgres",
+            "postgresql://postgres.abc:LEAKED_VALUE@aws-1-x.pooler.supabase.com:notaport/postgres",
+        ],
+    )
+    def test_malformed_dsn_is_rejected_with_hint(
+        self, monkeypatch: pytest.MonkeyPatch, dsn: str
+    ) -> None:
+        monkeypatch.setenv("SUPABASE_DB_URL", dsn)
+        with pytest.raises(ConfigurationError) as excinfo:
+            load_settings(env_file=None)
+        message = str(excinfo.value)
+        assert "SUPABASE_DB_URL" in message
+        assert "placeholder brackets" in message
+        assert "LEAKED_VALUE" not in message
+
+    def test_percent_encoded_password_is_accepted(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        dsn = "postgresql://postgres.abc:p%25ss%2Bw@aws-1-x.pooler.supabase.com:5432/postgres"
+        monkeypatch.setenv("SUPABASE_DB_URL", dsn)
+        assert load_settings(env_file=None).supabase_db_url is not None
+
+    @pytest.mark.parametrize(
+        "dsn",
+        [
+            "postgresql://postgres.other:pw@aws-1-x.pooler.supabase.com:5432/postgres",
+            "postgresql://postgres:pw@db.other.supabase.co:5432/postgres",
+        ],
+    )
+    def test_project_mismatch_is_rejected(self, monkeypatch: pytest.MonkeyPatch, dsn: str) -> None:
+        monkeypatch.setenv("SUPABASE_URL", "https://abc.supabase.co")
+        monkeypatch.setenv("SUPABASE_DB_URL", dsn)
+        with pytest.raises(ConfigurationError, match="'abc' but SUPABASE_DB_URL is for 'other'"):
+            load_settings(env_file=None)
+
+    @pytest.mark.parametrize(
+        "dsn",
+        [
+            "postgresql://postgres.abc:pw@aws-1-x.pooler.supabase.com:5432/postgres",
+            "postgresql://postgres:pw@db.abc.supabase.co:5432/postgres",
+            "postgresql://custom_user:pw@localhost:5432/postgres",  # ref unknown: not checked
+        ],
+    )
+    def test_matching_or_unknown_project_is_accepted(
+        self, monkeypatch: pytest.MonkeyPatch, dsn: str
+    ) -> None:
+        monkeypatch.setenv("SUPABASE_URL", "https://abc.supabase.co")
+        monkeypatch.setenv("SUPABASE_DB_URL", dsn)
+        load_settings(env_file=None)

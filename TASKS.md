@@ -123,6 +123,7 @@ Verify every external capability against official documentation. Don't invent AP
 - [x] **T2.1 — Core configuration** (`app/core/config.py`) · deps: T0.3
   - pydantic-settings, `SecretStr` for every key, a startup validation command that reports which features are configured without printing values, and settings grouped by feature so that missing optional credentials disable a feature instead of crashing the app.
   - Tests: missing required variable, missing optional variable (feature disabled), secrets absent from `repr`.
+  - 2026-12-04 (follow-up): also rejects placeholder brackets or a bad `%` in the DB password, and a `SUPABASE_URL` / `SUPABASE_DB_URL` project mismatch (both mistakes happened during setup). 20 config tests.
   - 2026-12-04: pydantic-settings 2.16.4. Every credential is a `SecretStr` and optional, and missing credentials disable their feature. Format checks catch a publishable key used as the secret key, a non-postgres DB URL, a non-https Supabase URL and a non-`:free` OpenRouter model. `load_settings()` raises `ConfigurationError` with field names and reasons only; the input value and the pydantic cause are dropped so secrets can't leak. `scripts/check_config.py` reports feature status. 11 tests, 100% coverage. Live check: Groq key valid (D-014).
 - [x] **T2.2 — Structured JSON logging** (`app/core/logging.py`) · deps: T2.1
   - JSON formatter, correlation and execution IDs via `contextvars`, and a redaction filter for tokens and keys.
@@ -172,6 +173,7 @@ Verify every external capability against official documentation. Don't invent AP
 - [ ] **T2.10 — Database client and repositories** (`app/database/client.py`, `app/database/repositories/`) · deps: T2.8
   - One client factory that is injected, never created inside agents (CLAUDE.md §6). Focused repositories (creators, research, posts and approvals, images, publishing, usage, runs) with pagination, bulk upsert and explicit column lists.
   - Tests: an integration test against a disposable database or local Supabase (marker `integration`), plus unit tests with the client mocked at the boundary.
+  - **Security requirement (incident 2026-12-04):** psycopg connection errors can echo fragments of the password, for example in an `invalid percent-encoded token` message, and the log redactor only catches the full DSN. The client must catch `psycopg.Error` at the connection boundary and log or raise only the error class and SQLSTATE, never `str(exc)`. Add a test that feeds in a malformed DSN.
 - [ ] **T2.11 — `docs/DATABASE.md`** · deps: T2.8
   - Entity-relationship overview, constraints, indexes, RLS, retention policy and how to apply migrations.
 

@@ -8,10 +8,13 @@ app, and code that needs a feature checks `Settings.features`.
 Add a field only together with the code that reads it (CLAUDE.md §3).
 """
 
+import re
 from enum import StrEnum
 from pathlib import Path
+from typing import Self
+from urllib.parse import urlsplit
 
-from pydantic import HttpUrl, SecretStr, ValidationError, field_validator
+from pydantic import HttpUrl, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.exceptions import ConfigurationError
@@ -22,6 +25,25 @@ DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"  # D-008
 SUPABASE_SECRET_KEY_PREFIX = "sb_secret_"  # noqa: S105
 OPENROUTER_FREE_SUFFIX = ":free"  # D-008: fallback must never incur cost
 _POSTGRES_SCHEMES = ("postgresql://", "postgres://")
+_POOLER_USER_PREFIX = "postgres."  # pooler user is postgres.<project-ref>
+_DIRECT_HOST_PREFIX = "db."  # direct host is db.<project-ref>.supabase.co
+_INVALID_PERCENT_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+_DSN_FORMAT_HINT = (
+    "is not a valid connection URL: remove the [ ] placeholder brackets around the password "
+    "and percent-encode special characters (or use a letters-and-digits password)"
+)
+
+
+def _project_ref_from_dsn(dsn: str) -> str | None:
+    """Extract the Supabase project ref from a pooler or direct connection string."""
+    parts = urlsplit(dsn)
+    user = parts.username or ""
+    if user.startswith(_POOLER_USER_PREFIX):
+        return user.removeprefix(_POOLER_USER_PREFIX)
+    host = parts.hostname or ""
+    if host.startswith(_DIRECT_HOST_PREFIX) and host.endswith(".supabase.co"):
+        return host.split(".")[1]
+    return None
 
 
 class Feature(StrEnum):
@@ -71,8 +93,19 @@ class Settings(BaseSettings):
     @field_validator("supabase_db_url")
     @classmethod
     def _require_postgres_url(cls, value: SecretStr | None) -> SecretStr | None:
-        if value is not None and not value.get_secret_value().startswith(_POSTGRES_SCHEMES):
+        if value is None:
+            return value
+        dsn = value.get_secret_value()
+        if not dsn.startswith(_POSTGRES_SCHEMES):
             raise ValueError("must be a postgresql:// connection string")
+        try:
+            parts = urlsplit(dsn)
+            _ = parts.port  # raises on a malformed port
+        except ValueError:
+            raise ValueError(_DSN_FORMAT_HINT) from None
+        password = parts.password or ""
+        if "[" in password or "]" in password or _INVALID_PERCENT_ESCAPE.search(password):
+            raise ValueError(_DSN_FORMAT_HINT)
         return value
 
     @field_validator("openrouter_model")
@@ -81,6 +114,20 @@ class Settings(BaseSettings):
         if value is not None and not value.endswith(OPENROUTER_FREE_SUFFIX):
             raise ValueError(f"must be a free model ID ending in {OPENROUTER_FREE_SUFFIX!r}")
         return value
+
+    @model_validator(mode="after")
+    def _require_same_project(self) -> Self:
+        """The REST URL and the Postgres connection must target the same project."""
+        if self.supabase_url is None or self.supabase_db_url is None:
+            return self
+        url_ref = (self.supabase_url.host or "").split(".")[0]
+        db_ref = _project_ref_from_dsn(self.supabase_db_url.get_secret_value())
+        if db_ref is not None and db_ref != url_ref:
+            # Project refs are public identifiers (they appear in the URL), so naming them is safe.
+            raise ValueError(
+                f"SUPABASE_URL is for project {url_ref!r} but SUPABASE_DB_URL is for {db_ref!r}"
+            )
+        return self
 
     @property
     def features(self) -> dict[Feature, bool]:
@@ -109,7 +156,8 @@ def load_settings(env_file: Path | None = DEFAULT_ENV_FILE) -> Settings:
         # credential is the secret itself. Keep only field names and reasons, and drop the
         # original exception (`from None`) so the secret can't reach a traceback.
         problems = "; ".join(
-            f"{'.'.join(str(part) for part in error['loc']).upper()}: {error['msg']}"
+            (f"{'.'.join(str(p) for p in error['loc']).upper()}: " if error["loc"] else "")
+            + error["msg"]
             for error in exc.errors(include_input=False, include_url=False)
         )
         raise ConfigurationError(f"Invalid configuration: {problems}") from None
