@@ -40,7 +40,7 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 
 - Phase 0 is complete and pushed to https://github.com/Frogdmonk/LinkedIn-automation with CI green. `.env.example` is deferred to T2.1 by design.
 - Phase 1 is complete: decisions D-004 to D-013 and `docs/ARCHITECTURE.md`.
-- Phase 2 has started. Hashing, URL validation and the post lifecycle are done (T2.6, T2.7, part of T2.3 and T2.4). Next: T2.1 config → T2.2 logging → T2.5 schemas → T2.8 migrations (needs a Supabase project).
+- Phase 2 in progress. Done: T2.1 config, T2.2 logging, T2.6 lifecycle, T2.7 hashing, and part of T2.3 and T2.4. Next: T2.5 schemas, then T2.8 to T2.11 database work, which is blocked until `SUPABASE_SECRET_KEY` and `SUPABASE_DB_URL` are in `.env`.
 - No external credentials have been confirmed yet (see [External dependencies](#external-dependencies--credentials)).
 
 ---
@@ -124,9 +124,10 @@ Verify every external capability against official documentation. Don't invent AP
   - pydantic-settings, `SecretStr` for every key, a startup validation command that reports which features are configured without printing values, and settings grouped by feature so that missing optional credentials disable a feature instead of crashing the app.
   - Tests: missing required variable, missing optional variable (feature disabled), secrets absent from `repr`.
   - 2026-12-04: pydantic-settings 2.16.4. Every credential is a `SecretStr` and optional, and missing credentials disable their feature. Format checks catch a publishable key used as the secret key, a non-postgres DB URL, a non-https Supabase URL and a non-`:free` OpenRouter model. `load_settings()` raises `ConfigurationError` with field names and reasons only; the input value and the pydantic cause are dropped so secrets can't leak. `scripts/check_config.py` reports feature status. 11 tests, 100% coverage. Live check: Groq key valid (D-014).
-- [ ] **T2.2 — Structured JSON logging** (`app/core/logging.py`) · deps: T2.1
+- [x] **T2.2 — Structured JSON logging** (`app/core/logging.py`) · deps: T2.1
   - JSON formatter, correlation and execution IDs via `contextvars`, and a redaction filter for tokens and keys.
   - Tests: output is valid JSON, secrets are redacted, the correlation ID propagates.
+  - 2026-12-04: one JSON object per line with a UTC timestamp, plus `extra=` fields. `execution_context(workflow, execution_id)` binds the run ID and workflow through `contextvars`, and nested contexts reset correctly; passing an existing ID resumes a run. Redaction runs on the rendered line: exact configured secrets plus Groq, OpenRouter, Supabase-secret, JWT, Bearer and DSN-password patterns, including inside tracebacks. 13 tests, 100% coverage.
 - [/] **T2.3 — Exceptions and constants** (`app/core/exceptions.py`, `app/core/constants.py`) · deps: none
   - A typed exception hierarchy (configuration, provider, rate-limit, validation, budget-exhausted, publishing-uncertain) plus user-safe error messages.
   - Constants include the scoring weights from plan §5 (`0.40/0.30/0.30`), §8 (research score) and §10 (100-point rubric).
