@@ -4,6 +4,7 @@ import logging
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Protocol
 
 from app.core.exceptions import AppError, FetchError
@@ -85,3 +86,28 @@ def select_diverse(sources: Sequence[ResearchSourceIn], limit: int) -> list[Rese
             taken[source.collection_method] = taken.get(source.collection_method, 0) + 1
             selected.append(source)
     return selected
+
+
+class RetentionStore(Protocol):
+    def purge_platform_posts(self, older_than: datetime) -> int: ...
+
+
+class CreatorRetentionStore(Protocol):
+    def purge_stale_creators(self, older_than: datetime) -> int: ...
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionReport:
+    posts_purged: int
+    creators_purged: int
+
+
+def apply_retention(
+    posts: RetentionStore, creators: CreatorRetentionStore, *, now: datetime, days: int
+) -> RetentionReport:
+    """Purge public-API research data not refreshed within `days` (T4.13)."""
+    cutoff = now - timedelta(days=days)
+    return RetentionReport(
+        posts_purged=posts.purge_platform_posts(cutoff),
+        creators_purged=creators.purge_stale_creators(cutoff),
+    )

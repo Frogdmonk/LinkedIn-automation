@@ -184,3 +184,38 @@ def test_platform_posts_upsert_refreshes_metrics(
         .data
     )
     assert rows == [{"reactions": 25, "platform": "bluesky"}]
+
+
+def test_retention_purges_only_stale_public_api_rows(
+    research: ResearchRepository, client: Client
+) -> None:
+    from app.database.repositories.creators import CreatorRepository as Creators
+
+    old = datetime.now(UTC) - timedelta(days=60)
+
+    def platform_post(suffix: str, observed: datetime) -> ResearchPostIn:
+        return ResearchPostIn(
+            content=f"Retention check {suffix} [{RUN}]",
+            platform=Platform.BLUESKY,
+            platform_post_id=f"at://retention/{RUN}/{suffix}",
+            access_method=PostAccessMethod.PUBLIC_API,
+            provenance_status=ProvenanceStatus.PUBLIC_API,
+            reactions=1,
+            metrics_observed_at=observed,
+            is_sample=True,
+        )
+
+    research.upsert_platform_posts(
+        [platform_post("stale", old), platform_post("fresh", datetime.now(UTC))]
+    )
+    cutoff = datetime.now(UTC) - timedelta(days=30)
+    assert research.purge_platform_posts(cutoff) >= 1
+    remaining = (
+        client.table("research_posts")
+        .select("platform_post_id")
+        .like("content", f"%[{RUN}]%")
+        .execute()
+        .data
+    )
+    assert remaining == [{"platform_post_id": f"at://retention/{RUN}/fresh"}]
+    assert Creators(client).purge_stale_creators(datetime(2000, 1, 1, tzinfo=UTC)) == 0

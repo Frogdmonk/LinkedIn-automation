@@ -34,7 +34,7 @@ from app.research.providers.github import GitHubProvider
 from app.research.providers.huggingface import HuggingFaceProvider
 from app.research.providers.rss import RssProvider
 from app.services.creator_research_service import run_creator_research
-from app.services.research_service import run_topic_discovery
+from app.services.research_service import apply_retention, run_topic_discovery
 
 log = logging.getLogger("scripts.run_research")
 HTTP_TIMEOUT_SECONDS = 30.0
@@ -129,6 +129,23 @@ def _creators(
     return True
 
 
+def _retention(
+    settings: Settings, research: ResearchRepository, creators: CreatorRepository
+) -> bool:
+    try:
+        report = apply_retention(
+            research, creators, now=datetime.now(UTC), days=settings.research_retention_days
+        )
+    except AppError as exc:
+        log.error("Retention failed: %s", exc)
+        return False
+    log.info(
+        "Retention applied",
+        extra={"posts_purged": report.posts_purged, "creators_purged": report.creators_purged},
+    )
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--part", choices=("all", "topics", "creators"), default="all")
@@ -165,6 +182,8 @@ def main(argv: list[str] | None = None) -> int:
                     settings, http, research, CreatorRepository(client), UsageRepository(client)
                 )
             )
+        if args.part in ("all", "creators"):
+            results.append(_retention(settings, research, CreatorRepository(client)))
     return 0 if all(results) else 1
 
 

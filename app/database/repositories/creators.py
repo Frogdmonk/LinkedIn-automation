@@ -1,6 +1,7 @@
 """Creator registry (plan.md §5 Agent 1)."""
 
 from collections.abc import Sequence
+from datetime import datetime
 from uuid import UUID
 
 from supabase import Client
@@ -43,6 +44,17 @@ class CreatorRepository:
             )
         )
         return {url: UUID(str(creator_id)) for url, creator_id in ids.items()}
+
+    def purge_stale_creators(self, older_than: datetime) -> int:
+        """Delete auto-discovered creators not re-selected since `older_than`. Each run's
+        upsert bumps `updated_at`, and their posts keep `creator_id = NULL` via the FK."""
+        response = execute(
+            self._client.table("creators")
+            .delete()
+            .eq("access_status", "public_api")
+            .lt("updated_at", older_than.isoformat())
+        )
+        return len(response.data)
 
     def list_creators(self, *, offset: int = 0, limit: int = 50) -> list[CreatorSummary]:
         """Creators by relevance, paginated (never an unbounded query)."""

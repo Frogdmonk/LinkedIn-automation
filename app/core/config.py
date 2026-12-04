@@ -94,6 +94,8 @@ class Settings(BaseSettings):
     research_topic_window_days: PositiveInt = 7
     research_items_per_source: PositiveInt = 20
     research_max_sources_per_run: PositiveInt = 60
+    # Platform posts and creators not refreshed within this many days are purged (T4.13).
+    research_retention_days: PositiveInt = 30
     # Optional. GitHub Actions provides GITHUB_TOKEN, which raises search limits to 30/min.
     github_token: SecretStr | None = None
 

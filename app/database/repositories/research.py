@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -99,6 +100,18 @@ class ResearchRepository:
             response = execute(self._client.rpc("upsert_platform_posts", {"p_rows": list(batch)}))
             affected += int(response.data)
         return affected
+
+    def purge_platform_posts(self, older_than: datetime) -> int:
+        """Delete public-API posts whose metrics were last refreshed before `older_than`.
+        Bounded retention keeps the database small and lets upstream deletions
+        propagate (Bluesky developer guidelines)."""
+        response = execute(
+            self._client.table("research_posts")
+            .delete()
+            .eq("access_method", "public_api")
+            .lt("metrics_observed_at", older_than.isoformat())
+        )
+        return len(response.data)
 
     def search_posts(
         self, query: str, *, limit: int = 20, include_samples: bool = False

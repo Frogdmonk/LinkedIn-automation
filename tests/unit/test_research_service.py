@@ -124,3 +124,23 @@ def test_select_diverse_respects_limit() -> None:
         for i, method in enumerate(list(CollectionMethod)[:5] * 4)
     ]
     assert len(select_diverse(mixed, 3)) == 3
+
+
+def test_apply_retention_uses_cutoff_for_both_stores() -> None:
+    from app.services.research_service import apply_retention
+
+    cutoffs: list[datetime] = []
+
+    class Store:
+        def purge_platform_posts(self, older_than: datetime) -> int:
+            cutoffs.append(older_than)
+            return 4
+
+        def purge_stale_creators(self, older_than: datetime) -> int:
+            cutoffs.append(older_than)
+            return 1
+
+    store = Store()
+    report = apply_retention(store, store, now=NOW, days=30)
+    assert (report.posts_purged, report.creators_purged) == (4, 1)
+    assert cutoffs == [NOW - timedelta(days=30)] * 2
