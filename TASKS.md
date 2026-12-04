@@ -66,7 +66,7 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 - [x] **T0.5 — CI workflow for lint, types and tests** · deps: T0.4
   - `.github/workflows/ci.yml` runs on push and pull request with `permissions: contents: read` and **no secrets**. Plan §14 lists only five operational workflows, but this one is needed to verify the Definition of Done item "Automated tests pass". Record the justification in DECISIONS.md.
   - Done when: CI is green on the first push.
-  - 2026-12-04: Workflow written. Actions pinned to commit SHAs (checkout v7.0.1, setup-uv v10.4.2), `persist-credentials: false`, a concurrency group, and a 10-minute timeout. The YAML parses. First push to `Frogdmonk/LinkedIn-automation` (commit 2feaae0): CI green, run 47270672625.
+  - 2026-12-04: Workflow written. Actions pinned to commit SHAs (checkout v7.0.1, setup-uv v10.4.2), `persist-credentials: false`, a concurrency group, and a 10-minute timeout. The YAML parses. First push to `Frogdmonk/LinkedIn-automation` CI green, run 47270672625. History was later rewritten to remove co-author trailers; the bootstrap commit is now 0ed398d.
 - [x] **T0.6 — Create `DECISIONS.md`** · deps: T0.1
   - Use an ADR-lite format: ID, date, context, decision, consequences. Phase 1 fills it.
   - Done when: the file exists with its template and the T0.5 entry.
