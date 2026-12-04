@@ -90,6 +90,12 @@ class Settings(BaseSettings):
     research_creator_limit: PositiveInt = 20
     research_top_posts: PositiveInt = 10
     research_window_hours: PositiveInt = 48
+    # Topic discovery (GitHub, Hugging Face, arXiv, RSS): a wider window than creator posts.
+    research_topic_window_days: PositiveInt = 7
+    research_items_per_source: PositiveInt = 20
+    research_max_sources_per_run: PositiveInt = 60
+    # Optional. GitHub Actions provides GITHUB_TOKEN, which raises search limits to 30/min.
+    github_token: SecretStr | None = None
 
     @field_validator("supabase_url")
     @classmethod

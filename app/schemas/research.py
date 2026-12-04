@@ -78,6 +78,16 @@ class ProvenanceStatus(StrEnum):
     UNKNOWN = "unknown"
 
 
+class ResearchTopic(StrEnum):
+    """Topic classification of a research source (migration 0003)."""
+
+    GENERATIVE_AI = "generative_ai"
+    AGENTIC_AI = "agentic_ai"
+    RAG_VECTOR_DB = "rag_vector_db"
+    AI_ENGINEERING = "ai_engineering"
+    AI_RESEARCH = "ai_research"
+
+
 def _validated_url(value: str) -> str:
     canonicalize_url(value)  # raises ValueError for anything that is not absolute http(s)
     return value.strip()
@@ -98,6 +108,8 @@ class ResearchSourceIn(BaseModel):
     permission_status: PermissionStatus
     retrieval_status: RetrievalStatus
     reliability_score: float | None = Field(default=None, ge=0, le=MAX_SCORE)
+    research_score: float | None = Field(default=None, ge=0, le=MAX_SCORE)
+    topic: ResearchTopic | None = None
     retrieval_fingerprint: str | None = None
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
 
