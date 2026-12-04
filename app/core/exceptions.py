@@ -85,6 +85,16 @@ class LLMUnavailableError(AppError):
     default_user_message = "The AI providers are currently unavailable."
 
 
+class FetchError(AppError):
+    """An outbound fetch of external content failed (network, status or size)."""
+
+    default_user_message = "The external source could not be fetched."
+
+
+class ResponseTooLargeError(FetchError):
+    """The response exceeded the configured size limit and was not read further."""
+
+
 class UnsafeURLError(AppError):
     """An outbound URL failed SSRF / allowlist validation."""
 

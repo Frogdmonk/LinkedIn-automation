@@ -85,6 +85,12 @@ class Settings(BaseSettings):
     openrouter_max_request_tokens: PositiveInt = 32_000
     llm_timeout_seconds: PositiveFloat = 60.0
 
+    # Research scope (user decision 2026-12-04): track 20 creators and keep the 10
+    # best-performing posts from the last 48 hours.
+    research_creator_limit: PositiveInt = 20
+    research_top_posts: PositiveInt = 10
+    research_window_hours: PositiveInt = 48
+
     @field_validator("supabase_url")
     @classmethod
     def _require_https(cls, value: HttpUrl | None) -> HttpUrl | None:
