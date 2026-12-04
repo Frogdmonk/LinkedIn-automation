@@ -459,7 +459,7 @@ Integrations without credentials are implemented against their real interface, m
 | GitHub repository (public or private; affects Actions minutes and the 60-day schedule rule) | T0.5, Phase 10 | Done: `Frogdmonk/LinkedIn-automation`, default branch `main` |
 | Supabase project + `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (`sb_secret_…`), session-pooler `SUPABASE_DB_URL` (D-006) | T2.8+ | Partial: `SUPABASE_URL` is set; still need `SUPABASE_SECRET_KEY` and `SUPABASE_DB_URL` |
 | `GROQ_API_KEY`, `GROQ_MODEL` | T3.2 | Done: in local `.env` and verified live (D-014). Rotate it, because it was pasted in chat, then add it as an Actions secret in Phase 10 |
-| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | T3.3 | Pending |
+| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | T3.3 | Model chosen 2026-12-04: `nvidia/nemotron-3.5-super-vl:free` (served by NVIDIA, structured outputs, 1M context). The key is not yet saved in `.env` |
 | Openverse: no key needed (optional free registration raises limits) | T6.2 | Not needed |
 | LinkedIn developer app with the self-serve products "Share on LinkedIn" and "Sign In with LinkedIn using OpenID Connect", plus `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` (D-013) | Phase 9 | Pending: no partner approval needed; tokens last 60 days |
 | Google OAuth client for dashboard login, plus `ALLOWED_EMAILS` (D-010) | T8.1 | Pending |
