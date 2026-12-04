@@ -1,0 +1,88 @@
+[project]
+name = "linkedin-ai-content-agent"
+version = "0.1.0"
+description = "Research-driven multi-agent platform that drafts, reviews and publishes GenAI / Agentic AI LinkedIn posts."
+requires-python = ">=3.12,<3.13"
+# Runtime dependencies are added phase by phase, only when code uses them (CLAUDE.md §16).
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "coverage>=7.18",
+    "mypy>=2.4",
+    "pytest>=9.2",
+    "ruff>=0.17",
+    "vulture>=2.16",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "app"
+module-root = ""
+
+# --------------------------------------------------------------------------- ruff
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["app", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes (unused imports / variables)
+    "I",        # import sorting
+    "N",        # pep8 naming
+    "UP",       # modern Python syntax (PEP 585 / 604)
+    "B",        # bugbear
+    "C4",       # comprehensions
+    "SIM",      # simplifications
+    "RET",      # return consistency
+    "PTH",      # pathlib over os.path
+    "ERA",      # commented-out code (zero dead code policy)
+    "T20",      # print statements (structured logging only)
+    "BLE",      # blind `except Exception`
+    "DTZ",      # timezone-naive datetimes
+    "S",        # security (bandit)
+    "ASYNC",    # async pitfalls
+    "PT",       # pytest style
+    "RUF",      # ruff-specific
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Assertions are how pytest expresses checks.
+"tests/**" = ["S101"]
+
+# --------------------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+files = ["app"]
+strict = true
+warn_unreachable = true
+
+# --------------------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "-m", "not live"]
+markers = [
+    "unit: fast, isolated tests with no external I/O",
+    "integration: tests that touch a database or mocked external API boundary",
+    "evaluation: agent output evaluation and prompt regression tests",
+    "live: calls real external services; never run in CI (run explicitly with -m live)",
+]
+
+# --------------------------------------------------------------------------- coverage
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+
+# --------------------------------------------------------------------------- vulture
+[tool.vulture]
+paths = ["app"]
+min_confidence = 80

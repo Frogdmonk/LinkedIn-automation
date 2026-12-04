@@ -1,0 +1,457 @@
+# TASKS.md — Production Task Tracker
+
+Product specification: `plan.md` · Engineering rules: `CLAUDE.md` · Decisions log: `DECISIONS.md` (created in T0.6)
+
+This file is the single source of truth for implementation progress. Update it at the end of every task (CLAUDE.md, "Development Continuity and Task Discipline").
+
+## How to use this file
+
+**Status markers**
+
+| Marker | Meaning |
+|---|---|
+| `[ ]` | TODO |
+| `[~]` | IN PROGRESS |
+| `[x]` | COMPLETE: implementation exists, required tests pass, edge cases handled, docs updated |
+| `[/]` | PARTIALLY COMPLETE: add a note saying what is missing |
+| `[!]` | BLOCKED: add a note saying what it is blocked on (usually a credential or approval) |
+
+**Rules**
+
+- Work top to bottom inside a phase. Don't start a phase until the previous phase gate passes (plan §23: "Do not proceed until the foundation works").
+- Every task lists its dependencies (`deps`) and a **Done when** condition. A task is not complete until that condition is verified.
+- Don't create files that a task doesn't need. The paths below are targets, not a scaffold to generate up front (CLAUDE.md §3, §22).
+- When a task is finished, append a one-line note: date, tests run, result.
+
+**Phase gate (run before closing every phase)**
+
+```bash
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy app/
+uv run pytest -q
+```
+
+Plus a dead-code review (unused imports, functions, classes, dependencies, unreachable branches) and a phase report as described in CLAUDE.md §21 step 7.
+
+---
+
+## Current state (2026-12-04)
+
+- Phase 0 is done locally: git repository, tooling, lockfile, CI workflow and decision log. Nothing has been committed yet, and no GitHub remote exists, so CI has not run.
+- No external credentials have been confirmed yet (see [External dependencies](#external-dependencies--credentials)).
+
+---
+
+## Phase 0 — Repository bootstrap
+
+- [x] **T0.1 — Initialise git and normalise filenames** · deps: none
+  - `git init`. Rename `Plan.md` → `plan.md` and `claude.md` → `CLAUDE.md`. Both documents refer to each other by these names, and Linux CI runners are case-sensitive.
+  - Done when: the repository is initialised and every cross-reference resolves.
+  - 2026-12-04: `git init -b main`; both files renamed.
+- [/] **T0.2 — `.gitignore` and `.env.example`** · deps: T0.1
+  - Ignore `.env*` (except `.env.example`), `__pycache__`, `.venv`, `.mypy_cache`, `.ruff_cache`, `.pytest_cache`, coverage output, local artefacts and `.streamlit/secrets.toml`.
+  - `.env.example` lists only variables that code actually reads. Add each variable when the code that uses it lands (CLAUDE.md §3: no unused environment variables).
+  - Done when: `git status` shows no secrets or caches.
+  - 2026-12-04: `.gitignore` done. `tests/test_repository_hygiene.py` checks via `git check-ignore` that secret files are ignored and `.env.example` is not. **Remaining:** `.env.example` is deliberately not created yet because no code reads any variable. It is created in T2.1.
+- [x] **T0.3 — `pyproject.toml` and `uv.lock`** · deps: T0.1
+  - Python `>=3.12`. Add runtime dependencies phase by phase, not all at once. Keep dev dependencies (`pytest`, `pytest-asyncio` if needed, `respx`, `coverage`, `ruff`, `mypy`) in a separate group.
+  - Verify that LangGraph, LangChain-core, the Groq integration, Pydantic v2, the Supabase SDK and Streamlit are mutually compatible before pinning (plan §3).
+  - Done when: `uv sync` succeeds from a clean checkout and `uv.lock` is committed.
+  - 2026-12-04: Python pinned to 3.12 (D-002), `uv_build` backend with a flat `app/` layout, dev group: ruff 0.17.6, mypy 2.4.1, pytest 9.2.0, coverage 7.18.0, vulture 2.16 (D-003). `uv sync` and `uv lock --check` pass. There are no runtime dependencies yet; the compatibility check moves to the phases that add them (T2.1, T3.x, T5.x, T8.x). `pytest-asyncio` and `respx` are added when the first async or HTTP test needs them. The lockfile is committed with the first commit.
+- [x] **T0.4 — Tooling configuration** · deps: T0.3
+  - Ruff rules (including `F401`/`F841` unused code and `ERA` commented-out code), mypy in strict mode for `app/`, pytest markers `unit`, `integration`, `evaluation` and `live` (live tests are skipped unless explicitly enabled), and a coverage configuration.
+  - Done when: the phase-gate commands run (green on an empty package).
+  - 2026-12-04: Ruff also enforces no `print` (T20), no blind `except` (BLE), timezone-aware datetimes (DTZ) and bandit security rules (S). Pytest runs with `--strict-markers` and `-m "not live"`. Gate result: ruff check ✓, ruff format ✓, mypy ✓ (1 file), vulture ✓, pytest 5 passed.
+- [/] **T0.5 — CI workflow for lint, types and tests** · deps: T0.4
+  - `.github/workflows/ci.yml` runs on push and pull request with `permissions: contents: read` and **no secrets**. Plan §14 lists only five operational workflows, but this one is needed to verify the Definition of Done item "Automated tests pass". Record the justification in DECISIONS.md.
+  - Done when: CI is green on the first push.
+  - 2026-12-04: Workflow written. Actions pinned to commit SHAs (checkout v7.0.1, setup-uv v10.4.2), `persist-credentials: false`, a concurrency group, and a 10-minute timeout. The YAML parses. **Remaining:** blocked on creating a GitHub repository and pushing; CI has never run.
+- [x] **T0.6 — Create `DECISIONS.md`** · deps: T0.1
+  - Use an ADR-lite format: ID, date, context, decision, consequences. Phase 1 fills it.
+  - Done when: the file exists with its template and the T0.5 entry.
+  - 2026-12-04: Template plus D-001 (CI workflow), D-002 (Python 3.12) and D-003 (dev tooling).
+
+**Phase 0 gate:** clean checkout → `uv sync` → phase gate is green locally and in CI.
+
+---
+
+## Phase 1 — Research and architecture (no application code)
+
+Verify every external capability against official documentation. Don't invent API capabilities (plan §23, phase 1). Record limits with the date they were checked.
+
+- [ ] **T1.1 — Verify LangGraph** · deps: T0.6
+  - Typed state, conditional edges, `interrupt` for human approval, `PostgresSaver` checkpointer (package, connection requirements, setup call), recursion and step limits.
+- [ ] **T1.2 — Verify Groq and OpenRouter**
+  - Models endpoint, structured-output and JSON-mode support for each model, rate-limit headers, `Retry-After` behaviour, free-tier quotas, and which OpenRouter free models are currently available. Check whether either provider offers an embeddings endpoint (this determines T4.9).
+- [ ] **T1.3 — Verify Supabase**
+  - Free-tier limits (database size, inactivity pause), direct Postgres connection string versus REST API, RPC functions for transactional writes, RLS, and pgvector availability.
+- [ ] **T1.4 — Verify GitHub Actions**
+  - Cron behaviour (UTC, delays, default branch only, schedules auto-disabled after 60 days without activity on public repos), concurrency groups, `timeout-minutes`, least-privilege `permissions`, and free minutes for private repos.
+- [ ] **T1.5 — Verify Pexels and Unsplash**
+  - Rate limits, attribution rules, Unsplash hotlinking requirement and `download_location` tracking, and permitted use on LinkedIn.
+- [ ] **T1.6 — Verify LinkedIn Posts and Images APIs**
+  - Which developer product is needed to post as a member (scope such as `w_member_social`), the OAuth flow, access-token lifetime, whether refresh tokens are available to this app tier, required versioning headers, the Images API upload flow (initialise → upload → image URN), accepted image formats (affects T6.5), and the post creation response containing the post ID.
+  - Done when: the result is recorded as "available to us" or "requires approval we don't have".
+- [ ] **T1.7 — Verify permitted research sources**
+  - GitHub REST API (repository search and releases), Hugging Face Hub API, arXiv API, and RSS feeds from official AI labs and documentation. Record rate limits and terms of use. This defines what daily topic discovery can legally use without LinkedIn scraping.
+- [ ] **T1.8 — Record the architecture decisions in `DECISIONS.md`** · deps: T1.1–T1.7
+  - **D-DB:** how the database is accessed. The LangGraph Postgres checkpointer and the SQL migrations both need a direct Postgres connection, which the Supabase SDK can't provide, and PostgREST has no multi-statement transactions. Recommended: Supabase SDK for application CRUD, Postgres RPC functions for transactional operations (approve, claim generation slot, mark published), and `psycopg` only for the checkpointer and migrations. Document this as the one justified exception to "one database access strategy".
+  - **D-AUTH:** how dashboard users log in. Candidates are Streamlit OIDC login, Supabase Auth, or a single-user secret plus allowlist.
+  - **D-RETRIEVAL:** Postgres full-text search first; pgvector only if evaluation shows a measurable gain (plan §8).
+  - **D-SIMILARITY:** a deterministic originality check (for example, character n-gram shingles with Jaccard similarity) and its thresholds.
+  - **D-SVG-RASTER:** how SVG diagrams become PNG for the LinkedIn upload. The renderer must work on Windows, GitHub runners and Streamlit Cloud without system libraries such as Cairo.
+  - **D-IMAGE-STORAGE:** hotlink for dashboard display (Unsplash requires it); fetch the bytes only when uploading to LinkedIn. No persistent binary storage unless justified.
+  - **D-MODELS:** which model handles which task, with token limits per task.
+  - **D-INJECTION:** the prompt-injection strategy. Wrap untrusted content in delimiters, give LLM calls no tools, and validate every output with a schema before any side effect.
+  - **D-LAYOUT:** deviations from the plan §20 tree, for example merging tiny modules.
+- [ ] **T1.9 — Write `docs/ARCHITECTURE.md`** · deps: T1.8
+  - Layers, data flow, graph diagram, persistence, failure modes and free-tier budgets.
+  - Done when: the document describes the design, every documented restriction is listed, and no unverified capability is claimed.
+
+**Phase 1 gate:** every T1.x verification is recorded with its source link and the date it was checked. Any capability that isn't available (likely LinkedIn API access) is flagged in [External dependencies](#external-dependencies--credentials).
+
+---
+
+## Phase 2 — Foundation
+
+- [ ] **T2.1 — Core configuration** (`app/core/config.py`) · deps: T0.3
+  - pydantic-settings, `SecretStr` for every key, a startup validation command that reports which features are configured without printing values, and settings grouped by feature so that missing optional credentials disable a feature instead of crashing the app.
+  - Tests: missing required variable, missing optional variable (feature disabled), secrets absent from `repr`.
+- [ ] **T2.2 — Structured JSON logging** (`app/core/logging.py`) · deps: T2.1
+  - JSON formatter, correlation and execution IDs via `contextvars`, and a redaction filter for tokens and keys.
+  - Tests: output is valid JSON, secrets are redacted, the correlation ID propagates.
+- [ ] **T2.3 — Exceptions and constants** (`app/core/exceptions.py`, `app/core/constants.py`) · deps: none
+  - A typed exception hierarchy (configuration, provider, rate-limit, validation, budget-exhausted, publishing-uncertain) plus user-safe error messages.
+  - Constants include the scoring weights from plan §5 (`0.40/0.30/0.30`), §8 (research score) and §10 (100-point rubric).
+- [ ] **T2.4 — Security utilities** (`app/core/security.py`) · deps: T2.3
+  - URL validation: scheme allowlist, host allowlist per integration, rejection of private, loopback and link-local IPs after DNS resolution, redirect re-validation, and response size limits. Also text-input sanitisation helpers.
+  - Tests: SSRF cases (`127.0.0.1`, `169.254.169.254`, `[::1]`, DNS rebinding to a private address, a redirect to an internal address).
+- [ ] **T2.5 — Pydantic schemas** (`app/schemas/*.py`) · deps: T2.3
+  - Creator, research source, research post (every engagement field nullable), content pattern, daily brief, generated post (matching the plan §5 JSON example), image and attribution, approval, publishing log, LLM usage, and workflow run.
+  - Enums: `PostStatus` (the nine statuses), `ScheduledSlot`, `ProvenanceStatus`, `AccessMethod`, `SourceType`, `ContentFormat` (the ten formats).
+  - Tests: valid and invalid payloads, null metrics stay null, hashtag count between 3 and 5.
+- [ ] **T2.6 — Post status state machine** · deps: T2.5
+  - A pure function for allowed transitions. Publishing requires `approved` or `scheduled` with a valid approval. Editing an approved post moves it back to `pending_review`.
+  - Tests: every allowed and forbidden transition.
+- [ ] **T2.7 — Hashing utilities** · deps: none
+  - Content hash, normalised-text hash (Unicode NFKC, case and whitespace folding, URL stripping) and canonical URL normalisation (tracking parameters removed).
+  - Tests: deterministic output and the normalisation edge cases.
+- [ ] **T2.8 — SQL migrations** (`app/database/migrations/`) · deps: T1.8, T2.5
+  - All tables from plan §12 (`creators`, `research_sources`, `research_posts`, `content_patterns`, `daily_briefs`, `generated_posts`, `images`, `approvals`, `publishing_logs`, `llm_usage`), plus the tables the spec requires elsewhere but doesn't list:
+    - `post_versions`: approval invalidation needs versioned text (plan §11).
+    - `image_candidates`: several alternatives per post for the dashboard (plan §9).
+    - `workflow_runs`: the execution ledger (plan §19).
+    - `dead_letters`: unrecoverable jobs (plan §19).
+    - `content_diversity_ledger`, or a view over `generated_posts`: topic, hook and structure repetition (plan §10).
+    - `creator_categories`: a creator can belong to several categories.
+  - Constraints:
+    - Unique `(generation_date, scheduled_slot)` on briefs and posts. This stops the evening run from creating a second morning post.
+    - Unique `content_hash` and `canonical_url` on research posts.
+    - Unique `external_post_id` on publishing logs and a unique idempotency key per publish attempt.
+    - Check constraints on statuses and score ranges.
+    - Foreign keys everywhere.
+  - Indexes for every dashboard query, plus a full-text-search GIN index on research content.
+  - RLS enabled. Service role used server-side only.
+  - Postgres RPC functions for the transactional operations chosen in D-DB.
+  - The checkpointer schema is set up as LangGraph documents it.
+  - Done when: the migrations apply cleanly to a fresh Supabase project and re-running them is a no-op.
+- [ ] **T2.9 — Migration runner** (`scripts/migrate_database.py`) · deps: T2.8
+  - Ordered, tracked in a `schema_migrations` table, run explicitly (never at app startup), with a dry-run mode.
+- [ ] **T2.10 — Database client and repositories** (`app/database/client.py`, `app/database/repositories/`) · deps: T2.8
+  - One client factory that is injected, never created inside agents (CLAUDE.md §6). Focused repositories (creators, research, posts and approvals, images, publishing, usage, runs) with pagination, bulk upsert and explicit column lists.
+  - Tests: an integration test against a disposable database or local Supabase (marker `integration`), plus unit tests with the client mocked at the boundary.
+- [ ] **T2.11 — `docs/DATABASE.md`** · deps: T2.8
+  - Entity-relationship overview, constraints, indexes, RLS, retention policy and how to apply migrations.
+
+**Phase 2 gate:** phase gate green, migrations applied to a real Supabase project, repository integration tests pass.
+
+---
+
+## Phase 3 — LLM gateway
+
+- [ ] **T3.1 — Provider protocol** (`app/llm/base.py`) · deps: T2.5
+  - Request and response models: messages, schema, `max_tokens`, timeout, task name; then text or parsed object, token counts, latency, provider and model.
+- [ ] **T3.2 — Groq provider** (`app/llm/groq_provider.py`) · deps: T3.1, T1.2
+- [ ] **T3.3 — OpenRouter provider** (`app/llm/openrouter_provider.py`) · deps: T3.1, T1.2
+  - Each provider uses one shared, pooled HTTP client, maps errors to the typed exceptions, parses rate-limit headers, and handles models with and without native structured output (D-MODELS).
+- [ ] **T3.4 — Gateway** (`app/llm/gateway.py`) · deps: T3.2, T3.3
+  - Primary and fallback selection from configuration.
+  - On HTTP 429: honour `Retry-After`, then exponential backoff with jitter.
+  - Bounded retries, never infinite.
+  - Fallback only if the fallback budget allows.
+  - Structured-output validation → bounded retry → controlled repair → recorded failure.
+  - Per-task token limits.
+  - Daily request and token budget enforcement; `BudgetExhausted` stops non-essential tasks only (plan §15).
+- [ ] **T3.5 — Usage tracker** (`app/llm/usage_tracker.py`) · deps: T3.4, T2.10
+  - Write every call to `llm_usage` (provider, model, task, tokens, duration, status, estimated cost) and expose budget queries.
+- [ ] **T3.6 — Model availability and health check** · deps: T3.4
+  - Validate configured model IDs against each provider's models endpoint before production runs. Used by `health_check.yml`.
+- [ ] **T3.7 — Test provider and gateway tests** · deps: T3.4
+  - A deterministic fake provider used only in tests.
+  - Tests: 429 with `Retry-After`, timeout, malformed JSON, schema violation then repair, primary failure → fallback, exhausted fallback budget, exhausted daily budget, no infinite loop.
+  - One `live`-marked smoke test per provider, skipped in CI.
+
+**Phase 3 gate:** gateway tests green. Live smoke tests run manually once per provider with the result recorded here, or marked `[!]` if credentials are pending.
+
+---
+
+## Phase 4 — Research engine
+
+- [ ] **T4.1 — Ingestion interface** (`app/research/ingestion.py`) · deps: T2.5, T2.10
+  - One provider protocol: `fetch() -> Iterable[RawRecord]` with provenance. Every record carries source URL, collection method, timestamp, owner, permission status, freshness, metrics and retrieval status (plan §2.2).
+- [ ] **T4.2 — Ingestion providers** · deps: T4.1, T1.7
+  - CSV import, JSON import, manual URL submission (stores the URL as *discovered, not authorised*, with no fetching of LinkedIn content), user-pasted text, GitHub repositories and releases, Hugging Face models and datasets, arXiv papers, and allowlisted RSS feeds.
+  - Each provider: SSRF-safe fetch, timeouts, rate limiting, and a retrieval fingerprint to skip unchanged sources.
+- [ ] **T4.3 — Validation and normalisation** (`app/research/normalization.py`) · deps: T4.1, T2.7
+- [ ] **T4.4 — Deduplication** (`app/research/deduplication.py`) · deps: T2.7
+  - Source ID → canonical URL → content hash → normalised-text hash, backed by database unique constraints.
+  - Tests: every dedup path, plus a 20,000-record batch processed with bounded memory.
+- [ ] **T4.5 — Creator import and relevance scoring** (`app/agents/creator_discovery.py`) · deps: T4.1
+  - Weighted score over the plan §5 criteria (follower count is never the sole factor), category targets (20/20/15/15/10/10/10), and a coverage report.
+  - The LLM is used only for qualitative criteria. When underlying posts are unavailable, record "not evaluated" rather than a guess.
+  - Note: the 100-creator, 20,000-post target is reachable only through user-provided or exported data. Report actual coverage honestly.
+- [ ] **T4.6 — Engagement intelligence** (`app/agents/engagement_intelligence.py`) · deps: T4.4
+  - Pure Python. `E = 0.40R + 0.30C + 0.30S`, normalised within each creator and observation window. Also velocity and audience-relative engagement (only when audience data is reliable). Every metric stores its method and evidence. Null in, null out.
+  - Engagement ranking is kept separate from quality ranking.
+  - Tests: reproducible scores, null handling, single-post creators, comparisons across audience sizes.
+- [ ] **T4.7 — Topic and content classification** · deps: T3.4, T4.4
+  - Keyword and rule pass first, LLM only for ambiguous records. Cache validated classifications by content hash. Process in batches with bounded concurrency.
+- [ ] **T4.8 — Research ranking and retrieval** (`app/research/ranking.py`) · deps: T4.6
+  - `ResearchScore` from plan §8 with normalised components and source-type reliability tiers. Full-text-search plus metadata retrieval with hard limits, and heap-based top-K selection.
+- [ ] **T4.9 — (Conditional) pgvector retrieval** · deps: T4.8, T1.2, T7.10
+  - Only if the evaluation shows a measurable gain over full-text search. Embedding cache keyed by content hash. Otherwise close this task as "not needed" with the evidence in DECISIONS.md.
+- [ ] **T4.10 — Content intelligence agent** (`app/agents/content_intelligence.py`) · deps: T4.6, T3.4
+  - Hook, structure, format and CTA analysis across many posts. A pattern requires a minimum number of observations; never infer a rule from one post. Writes `content_patterns` with evidence count, confidence, supporting IDs and last-observed date.
+- [ ] **T4.11 — Research service and CLI** (`app/services/research_service.py`, `scripts/run_research.py`) · deps: T4.2–T4.10
+- [ ] **T4.12 — Development fixtures** (`tests/fixtures/`) · deps: T4.2
+  - Sample creators and posts, clearly labelled as sample data. Never loaded into production tables by default.
+
+**Phase 4 gate:** importing fixture CSV and JSON gives deterministic dedup and scores; GitHub, Hugging Face and arXiv ingestion works live (or is mocked plus run manually once); the research CLI runs end to end.
+
+---
+
+## Phase 5 — LangGraph workflow
+
+- [ ] **T5.1 — Typed state** (`app/graph/state.py`) · deps: T2.5
+  - Explicit models for run, slot, brief, draft, validation results, image, retry counters and errors. No loose dictionaries.
+- [ ] **T5.2 — Nodes** (`app/graph/nodes.py`) · deps: T5.1, Phases 3, 4, 6 and 7 components
+  - The twelve nodes from plan §7. Each one is a thin adapter calling a service and is unit-tested in isolation with a fake gateway.
+- [ ] **T5.3 — Routing** (`app/graph/routing.py`) · deps: T5.2
+  - Factuality fail → back to `prepare_research_brief`. Originality fail → regenerate with a new angle. Image fail → Unsplash → SVG fallback. All pass → `save_draft`. Every loop has a counter and cap.
+- [ ] **T5.4 — Workflow assembly** (`app/graph/workflow.py`) · deps: T5.3, T2.8
+  - Postgres checkpointer (no in-memory state in production), step limit, maximum LLM calls per run, maximum duration, and `interrupt` before publication.
+- [ ] **T5.5 — Execution ledger integration** · deps: T5.4, T2.10
+  - Write `workflow_runs` rows (ID, workflow, stage, timestamps, provider, tokens, failure reason, final status) and dead-letter unrecoverable runs.
+- [ ] **T5.6 — Graph tests** · deps: T5.4
+  - Success path, factuality retry, originality retry, image fallback, retry cap reached → failed and recorded, crash mid-run → resume from checkpoint, approval interrupt holds.
+
+**Phase 5 gate:** all graph tests green. A full run against a test database with the fake gateway produces a `pending_review` draft and a complete ledger row.
+
+---
+
+## Phase 6 — Image engine
+
+- [ ] **T6.1 — Image provider protocol** (`app/images/base.py`) · deps: T2.5
+- [ ] **T6.2 — Pexels provider** (`app/images/pexels.py`) · deps: T6.1, T1.5
+  - Search, metadata, photographer credit and Pexels link.
+- [ ] **T6.3 — Unsplash provider** (`app/images/unsplash.py`) · deps: T6.1, T1.5
+  - Hotlinked URLs, `download_location` tracking triggered on selection, attribution with UTM parameters as required.
+- [ ] **T6.4 — Visual concept and query generation** · deps: T3.4
+  - Topic → central visual concept → 3–5 search phrases. One cheap LLM call, cached per brief.
+- [ ] **T6.5 — SVG diagram generator** (`app/images/svg_generator.py`) · deps: T1.8 (D-SVG-RASTER)
+  - Deterministic templates: agent workflow, RAG pipeline, vector search, LLM request lifecycle, multi-agent orchestration, deployment architecture. 1200 × 627 px, text measurement to prevent clipping, mobile-legible type, and a PNG export for LinkedIn.
+  - Tests: snapshot tests per template, plus a long-label overflow test.
+- [ ] **T6.6 — Image validator** (`app/images/image_validator.py`) · deps: T2.4
+  - HTTP status, MIME type, dimensions, file size, aspect ratio and attribution present, using a SSRF-safe fetch limited to provider CDN hosts.
+  - Tests: broken URL, wrong MIME type, too small, missing attribution.
+- [ ] **T6.7 — Relevance scoring and candidate storage** · deps: T6.2–T6.6
+  - Score candidates against the visual concept using provider tags and descriptions. Reject candidates below the threshold. Store the top N in `image_candidates`. Never download the same asset twice.
+- [ ] **T6.8 — Topic test set** · deps: T6.7
+  - Evaluate image selection for RAG, agents, LLM inference and MCP topics (plan §9 examples). Record the results.
+
+**Phase 6 gate:** every sample topic yields at least one valid candidate or an SVG fallback, and no broken URL is stored as valid.
+
+---
+
+## Phase 7 — Content generation
+
+- [ ] **T7.1 — Prompt templates** (`app/prompts/*.py`) · deps: T3.4, T1.8 (D-INJECTION)
+  - Versioned templates. Untrusted research is wrapped in delimiters. The banned-phrase list from plan §10 and the no-fabrication rules go in the system prompt.
+- [ ] **T7.2 — Topic selection** · deps: T4.8
+  - Morning slot is educational, technical or research-driven; evening slot is opinion, lessons or startup perspective. Selection enforces a different topic and angle from the same day's other slot and avoids recent repeats via the diversity ledger. Topics with insufficient evidence are rejected or converted to an explicitly opinion-based post (plan §8).
+- [ ] **T7.3 — Research brief** · deps: T7.2
+  - Retrieve the top-K relevant records only. Produce a structured summary that separates facts (with source IDs), inferences and opinions. Cache and reuse it.
+- [ ] **T7.4 — Post generation** (`app/agents/content_generation.py`) · deps: T7.1, T7.3
+  - Structured output matching the plan §5 schema, a content format from the rotation of ten, 3–5 hashtags, and a CTA that is a genuine question rather than engagement bait.
+- [ ] **T7.5 — Factuality validation** · deps: T7.4
+  - Every factual claim maps to a `source_id`. Unsupported statistics, benchmarks, launches or personal experiences fail validation.
+- [ ] **T7.6 — Originality check** · deps: T7.4, T1.8 (D-SIMILARITY)
+  - Deterministic similarity against the retrieved sources and recent generated posts. Thresholds come from configuration.
+  - Tests: a near-copy is caught, a legitimate paraphrase of a concept passes.
+- [ ] **T7.7 — Quality scoring** · deps: T7.5, T7.6
+  - The 100-point rubric from plan §10, minimum 80. Rule-based checks (banned phrases, hashtag count, length, readability) plus an LLM judge for subjective criteria. Hard failures override the score.
+- [ ] **T7.8 — Diversity ledger** · deps: T2.8
+  - Track topic, hook type, structure and format over a configurable window.
+- [ ] **T7.9 — Content service and slot idempotency** (`app/services/content_service.py`) · deps: T5.4
+  - Claim the `(date, slot)` row first through an RPC. A rerun resumes or exits cleanly. The evening run never backfills a missed morning post (plan §19).
+- [ ] **T7.10 — Evaluation dataset and regression suite** (`tests/evaluation/`) · deps: T7.7
+  - A representative set of briefs. Metrics: grounding, originality, topic relevance, writing quality, citation correctness, duplicate-topic detection, image relevance and structured-output validity. A baseline report is stored; a prompt change triggers a comparison.
+- [ ] **T7.11 — Run scripts** (`scripts/run_morning.py`, `scripts/run_evening.py`) · deps: T7.9
+  - Exit codes: `0` success or already done, non-zero on failure. The run ID is written to the logs.
+
+**Phase 7 gate:** morning and evening runs against a real database (live LLM, or recorded if credentials are pending) produce two validated drafts with distinct angles, attached sources and image candidates. The evaluation suite meets its thresholds.
+
+---
+
+## Phase 8 — Streamlit dashboard
+
+- [ ] **T8.1 — App shell and authentication** (`app/dashboard/main.py`) · deps: T1.8 (D-AUTH)
+  - Login is required. Only an authorised user can approve or publish. A neutral theme following plan §21 (no gradients, restrained icons).
+- [ ] **T8.2 — Shared components** (`app/dashboard/components/`)
+  - Status badge (nine statuses, each visually distinct), measured-versus-unavailable value display, sample-data label, empty states, sanitised error display.
+- [ ] **T8.3 — Overview page**
+  - Today's posts, pending approvals, published posts, failed runs, research corpus size, creator coverage and API usage. All live queries.
+- [ ] **T8.4 — Content Approval Studio (primary page)**
+  - Morning and evening cards, a LinkedIn-style preview, the image shown prominently with attribution, why the topic was chosen, the source list with links, quality score breakdown and factuality status.
+  - Actions: edit (creates a new version and invalidates any approval), regenerate, change topic, change image (from candidates or a new search), approve (records user, timestamp, version, image and text hash), reject, save draft, schedule, publish, copy post, download image.
+  - Every action calls a service; none mutates the database from the UI directly.
+- [ ] **T8.5 — Creator Intelligence page**
+  - Paginated list, categories, scores, coverage, post counts, last research timestamp, and CSV/JSON import through the research service.
+- [ ] **T8.6 — Top Research page**
+  - Paginated, with measured and unavailable values clearly distinguished.
+- [ ] **T8.7 — Trend Intelligence page**
+  - Emerging topics, frequency, repositories, sources.
+- [ ] **T8.8 — Content History page**
+  - Filters for date, category and status, with server-side pagination.
+- [ ] **T8.9 — Settings page**
+  - Provider, image provider, LinkedIn and database status, schedule and usage. Secrets are masked; key values are never shown.
+- [ ] **T8.10 — Approval service** (`app/services/approval_service.py`) · deps: T2.6
+  - Approve, reject and invalidate on edit. Approval history is append-only.
+  - Tests: an edit after approval requires reapproval, and a stale approval is rejected.
+- [ ] **T8.11 — Dashboard verification**
+  - Run locally against a real database. Exercise every control. Check caching (read-only queries only; never cache mutations or credentials). Confirm there are no unnecessary reruns.
+
+**Phase 8 gate:** every control is wired to a backend operation and verified manually with a checklist. No hardcoded statistics anywhere.
+
+---
+
+## Phase 9 — LinkedIn publishing
+
+- [ ] **T9.1 — OAuth** (`app/publishing/linkedin_auth.py`) · deps: T1.6
+  - Authorisation-code flow with `state` (CSRF protection), encrypted or secret-stored tokens, expiry checks, refresh where supported, and a re-authorisation prompt in Settings.
+- [ ] **T9.2 — Media upload** (`app/publishing/linkedin_media.py`) · deps: T9.1, T6.6
+  - Initialise the upload → upload bytes → poll until the image URN is available.
+- [ ] **T9.3 — Post creation** (`app/publishing/linkedin_publisher.py`) · deps: T9.2
+  - Posts API with versioned headers. Validate the response and store the returned post ID.
+- [ ] **T9.4 — Publishing service** (`app/publishing/publishing_service.py`) · deps: T9.3, T8.10
+  - Preconditions: approved, approval hash matches the current text and image, not already published.
+  - Sequence: idempotency key → status `publishing` → call the API → `published` only once a post ID is confirmed.
+  - If the outcome is uncertain (for example a timeout), reconcile with LinkedIn before any retry. Never blindly re-post (CLAUDE.md §23).
+  - Every attempt is logged in `publishing_logs`.
+- [ ] **T9.5 — Manual publishing fallback** · deps: T8.4
+  - When API access is unavailable: the post stays `approved`, with Copy Post, Download Image (PNG with attribution guidance) and clear manual instructions. No browser automation.
+- [ ] **T9.6 — Publishing tests** (all mocked)
+  - Approval required, an edit invalidates approval, duplicate publish blocked, invalid or expired OAuth, API 4xx and 5xx, timeout with an uncertain outcome followed by reconciliation, post ID stored, failed post recoverable.
+- [ ] **T9.7 — One live test post** · deps: T9.6, LinkedIn credentials
+  - Manual, run by the user only, on their own account, with explicit go-ahead. Record the result here. Mark `[!]` if API access isn't granted; T9.5 then serves as the production path.
+
+**Phase 9 gate:** the mocked publishing suite is green, and the live path is either verified once or explicitly marked as awaiting authorisation.
+
+---
+
+## Phase 10 — GitHub Actions
+
+Shared requirements for every workflow: `uv sync --frozen`, environment validation step, `concurrency` group, `timeout-minutes`, least-privilege `permissions`, upload of non-sensitive run reports, correct exit codes, `workflow_dispatch`.
+
+- [ ] **T10.1 — `morning_generation.yml`**: cron `30 2 * * *` (08:00 IST) · deps: T7.11
+- [ ] **T10.2 — `evening_generation.yml`**: cron `30 12 * * *` (18:00 IST) · deps: T7.11
+  - Both generation workflows share one concurrency group so they never overlap, and both are idempotent through the slot claim.
+- [ ] **T10.3 — `publish_approved.yml`** · deps: T9.4
+  - Publishes only posts that are `scheduled` and validly approved, with their due time reached.
+- [ ] **T10.4 — `manual_research.yml`** · deps: T4.11
+  - Dispatch inputs: source type, limits.
+- [ ] **T10.5 — `health_check.yml`** · deps: T3.6
+  - Database reachable, model IDs available, image providers reachable, LinkedIn token expiry warning, and a check that today's morning and evening runs exist. The daily schedule also keeps the free Supabase project from pausing. Note the 60-day inactivity rule for scheduled workflows on public repositories in OPERATIONS.md.
+- [ ] **T10.6 — Secrets hygiene**
+  - Secrets configured only in repository settings. None exposed to `pull_request` workflows from forks. No `pull_request_target` with a checkout of untrusted code.
+- [ ] **T10.7 — Verification via `workflow_dispatch`**
+  - Run each workflow manually.
+  - Verify: the UTC conversion; persistence in Supabase; a second dispatch of the same slot creates no duplicate; a deliberately failed morning run doesn't cause the evening run to create two posts.
+
+**Phase 10 gate:** every workflow has a successful dispatched run with links recorded here, and the idempotency checks pass.
+
+---
+
+## Phase 11 — Deployment and documentation
+
+- [ ] **T11.1 — Deploy to Streamlit Community Cloud**
+  - Secrets go in the Streamlit secrets manager; no local filesystem persistence. Verify that GitHub Actions keeps generating drafts while the dashboard is asleep.
+- [ ] **T11.2 — `docs/API_SETUP.md`**
+  - Step-by-step account and key setup for Groq, OpenRouter, Supabase, Pexels, Unsplash and the LinkedIn developer app.
+- [ ] **T11.3 — `docs/DEPLOYMENT.md`**
+  - GitHub setup, Actions secrets, migration steps, Streamlit deployment, first-run checklist.
+- [ ] **T11.4 — `docs/SECURITY.md`**
+  - Threat model (SSRF, prompt injection, secret leakage, unauthorised publishing), the controls in place, RLS, OAuth handling.
+- [ ] **T11.5 — `docs/OPERATIONS.md`**
+  - Runbook: failed run, budget exhausted, provider down, Supabase paused, expired LinkedIn token, uncertain publish outcome, dead letters, retention.
+- [ ] **T11.6 — `docs/AGENTS.md`**
+  - For each agent: responsibility, typed input and output, tools, permissions, failure conditions, retry limits, success metric (CLAUDE.md §9).
+- [ ] **T11.7 — `README.md`**
+  - What it is, quick start, architecture link, honest feature status (live, mocked, or awaiting credentials).
+- [ ] **T11.8 — Documentation accuracy pass**
+  - Every documented feature exists; nothing is duplicated across files (CLAUDE.md §20).
+
+---
+
+## Phase 12 — Production acceptance
+
+- [ ] **T12.1 — Definition of Done audit**
+  - Walk through every checkbox in plan §24 and link the test or evidence for each (see the traceability table below).
+- [ ] **T12.2 — Final dead-code and dependency audit**
+  - Ruff, unused-dependency check, `uv` security advisories.
+- [ ] **T12.3 — Security review**
+  - Secrets scan of the git history, SSRF and prompt-injection tests green, RLS verified, logs checked for leaks.
+- [ ] **T12.4 — Seven-day burn-in**
+  - Seven consecutive days of scheduled morning and evening runs. Track missed or delayed runs, budget use against free-tier limits, quality scores and rejection reasons. Fix the issues found before declaring the project complete.
+
+---
+
+## Definition of Done traceability (plan §24)
+
+| DoD area | Verified by |
+|---|---|
+| Agent system: workflow, typed state, recovery, approval interrupt, failures recorded, LLM fallback | T5.4, T5.6, T5.5, T3.7 |
+| Research: imports, provenance, dedup, reproducible scores, no fabricated metrics, coverage visible | T4.2, T4.4, T4.6, T4.5, T8.5 |
+| Content: morning and evening generation, distinct angles, references, validated output, originality, persistent history | T7.2–T7.9, T7.10, T8.8 |
+| Images: candidate per draft, replacement, attribution, broken images rejected, SVG fallback | T6.6–T6.8, T6.5, T8.4 |
+| Dashboard: loads, edit, change image, sources, approve, reject, copy, publish state | T8.1–T8.11, T9.5 |
+| Publishing: OAuth, media upload, image post, no duplicates, recoverable failures, approval required | T9.1–T9.7 |
+| Infrastructure: workflows, schedules, idempotency, persistence, secrets, tests pass, deployment docs | T10.1–T10.7, T0.5, T11.3 |
+
+---
+
+## External dependencies / credentials
+
+Integrations without credentials are implemented against their real interface, mocked in tests and marked as awaiting credentials. They are never presented as live (plan §25).
+
+| Item | Needed by | Status |
+|---|---|---|
+| GitHub repository (public or private; affects Actions minutes and the 60-day schedule rule) | T0.5, Phase 10 | Not set up; `gh` CLI is installed but not logged in |
+| Supabase project + `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, direct DB connection string | T2.8+ | Pending |
+| `GROQ_API_KEY`, `GROQ_MODEL` | T3.2 | Pending |
+| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | T3.3 | Pending |
+| `PEXELS_API_KEY` | T6.2 | Pending |
+| `UNSPLASH_ACCESS_KEY` (optional) | T6.3 | Pending |
+| LinkedIn developer app with posting permission + `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | Phase 9 | Pending: approval not guaranteed; T9.5 is the fallback |
+| Dashboard identity provider (depends on D-AUTH) | T8.1 | Pending decision |
+| Research data: creator list and authorised post exports (CSV/JSON) | T4.5, T4.6 | Pending: the 20,000-post target depends on this |
+
+## Known risks
+
+1. **LinkedIn API access may not be granted.** The manual copy-and-download path (T9.5) must therefore be production quality, not an afterthought.
+2. **The corpus target depends on data the user supplies.** No compliant method downloads 200 posts each from 100 creators automatically. Coverage must be reported as measured, never estimated.
+3. **Free-tier limits change.** Groq and OpenRouter quotas and free model availability can change without notice. Mitigated by the model check in T3.6, budgets in T3.4 and the health check in T10.5.
+4. **GitHub schedules are best-effort.** Runs can be delayed or skipped, and schedules are disabled after 60 days of inactivity on public repositories. Mitigated by idempotent slot claims, the health-check alert and the OPERATIONS.md runbook.
+5. **Supabase free-tier limits.** The project pauses after inactivity and the database has a size cap. Mitigated by daily workflow activity and the retention policy in DATABASE.md.
+6. **The plan's database rules pull in different directions.** "One database access strategy" conflicts with the checkpointer and migration needs. Resolved in D-DB (T1.8).
