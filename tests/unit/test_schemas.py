@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from app.database.migrator import MIGRATIONS_DIR
 from app.schemas.creator import CreatorAccessStatus, CreatorCategory, CreatorIn
+from app.schemas.generation import ScheduledSlot
 from app.schemas.llm import LLMProvider, LLMUsageRecord, RequestStatus
 from app.schemas.post import PostStatus
 from app.schemas.research import (
@@ -73,6 +74,8 @@ def _create_table_check(table: str, column: str) -> set[str]:
         (Platform, "creators", "platform"),
         (Platform, "research_posts", "platform"),
         (ResearchTopic, "research_sources", "topic"),
+        (ScheduledSlot, "daily_briefs", "scheduled_slot"),
+        (ScheduledSlot, "workflow_runs", "scheduled_slot"),
     ],
 )
 def test_enums_match_database_check_constraints(

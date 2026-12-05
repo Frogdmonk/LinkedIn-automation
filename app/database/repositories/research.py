@@ -28,6 +28,7 @@ _UNIQUE_POST_KEYS = ("platform_post_id", "canonical_url", "content_hash", "norma
 _HIT_COLUMNS = "id,content,topic,source_url,post_date,engagement_score,quality_score"
 _ANALYSIS_COLUMNS = "id,content,topic,engagement_score,post_date,content_features"
 MAX_ANALYSIS_POSTS = 500
+_CONTEXT_COLUMNS = "id,source_title,source_url,summary,topic,research_score,publication_date"
 _TOP_COLUMNS = (
     "id,content,platform,source_url,topic,post_date,metrics_observed_at,reactions,comments,"
     "reposts,engagement_score,quality_score,is_sample,creators(display_name)"
@@ -68,6 +69,18 @@ def dedupe_rows(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
 def _batches(rows: Sequence[dict[str, Any]], size: int) -> Iterator[Sequence[dict[str, Any]]]:
     for start in range(0, len(rows), size):
         yield rows[start : start + size]
+
+
+def _context_source(row: dict[str, Any]) -> ContextSource:
+    return ContextSource(
+        id=row["id"],
+        title=row["source_title"] or row["source_url"],
+        url=row["source_url"],
+        summary=row["summary"],
+        topic=row["topic"],
+        research_score=row["research_score"],
+        publication_date=row["publication_date"],
+    )
 
 
 class ResearchRepository:
@@ -153,7 +166,7 @@ class ResearchRepository:
         some collection methods (generation context; trend pages)."""
         query = (
             self._client.table("research_sources")
-            .select("id,source_title,source_url,summary,topic,research_score,publication_date")
+            .select(_CONTEXT_COLUMNS)
             .gte("publication_date", since.isoformat())
         )
         if methods:
@@ -163,18 +176,23 @@ class ResearchRepository:
                 max(1, min(limit, MAX_PAGE_SIZE))
             )
         )
-        return [
-            ContextSource(
-                id=row["id"],
-                title=row["source_title"] or row["source_url"],
-                url=row["source_url"],
-                summary=row["summary"],
-                topic=row["topic"],
-                research_score=row["research_score"],
-                publication_date=row["publication_date"],
-            )
-            for row in response.data
-        ]
+        return [_context_source(row) for row in response.data]
+
+    def search_sources(
+        self, query: str, since: datetime, *, limit: int = 12, any_word: bool = False
+    ) -> list[ContextSource]:
+        """Full-text search (D-009) over recent sources, best research score first.
+        `any_word` matches sources containing any of the query's words, not all of them."""
+        words = " or ".join(query.split()) if any_word else query
+        response = execute(
+            self._client.table("research_sources")
+            .select(_CONTEXT_COLUMNS)
+            .text_search("fts", words, options={"type": "web_search", "config": "english"})
+            .gte("publication_date", since.isoformat())
+            .order("research_score", desc=True, nullsfirst=False)
+            .limit(max(1, min(limit, MAX_PAGE_SIZE)))
+        )
+        return [_context_source(row) for row in response.data]
 
     def source_texts(self, ids: Sequence[UUID]) -> dict[UUID, str]:
         """Title and summary of the given sources, for the originality check (T7.6)."""

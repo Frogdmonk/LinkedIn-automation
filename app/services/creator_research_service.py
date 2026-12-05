@@ -18,6 +18,7 @@ run continues with the rest. Only if every platform fails does the run fail.
 """
 
 import logging
+import re
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -27,6 +28,8 @@ from uuid import UUID
 from app.core.exceptions import AppError, FetchError
 from app.core.hashing import canonicalize_url
 from app.research.creators.base import CreatorPlatform, PlatformPost
+from app.research.creators.bluesky import BlueskyPlatform
+from app.research.creators.devto import DevToPlatform
 from app.research.creators.relevance import RelevanceClassifier
 from app.research.creators.selection import (
     CreatorCandidate,
@@ -57,6 +60,29 @@ POSTS_PER_SHORTLISTED_CREATOR = 2
 # A post needs this many interactions to count as "performed very well". Percentiles alone
 # can make a 6-reaction post look strong on a quiet platform.
 MIN_TOP_INTERACTIONS = 10
+
+
+MAX_TOPIC_TAGS = 3
+_TAG_WORD = re.compile(r"[a-z0-9]+")
+_TAG_STOPWORDS = frozenset({"and", "for", "the", "with", "how", "why", "what", "in", "of", "to"})
+
+
+def topic_tags(topic: str) -> tuple[str, ...]:
+    """dev.to has no free-text search: a topic becomes up to three of its words as tags."""
+    words = [w for w in _TAG_WORD.findall(topic.lower()) if len(w) >= 3 and w not in _TAG_STOPWORDS]
+    return tuple(dict.fromkeys(words))[:MAX_TOPIC_TAGS]
+
+
+def creator_platforms(search: str | None = None) -> list[CreatorPlatform]:
+    """Bluesky and dev.to (D-017). With `search` (a reviewer's topic, D-023) both look for
+    it instead of their default AI queries and tags."""
+    if not search:
+        return [BlueskyPlatform(), DevToPlatform()]
+    tags = topic_tags(search)
+    platforms: list[CreatorPlatform] = [BlueskyPlatform(queries=(search,))]
+    if tags:
+        platforms.append(DevToPlatform(tags=tags))
+    return platforms
 
 
 class CreatorStore(Protocol):

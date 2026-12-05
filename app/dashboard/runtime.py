@@ -21,6 +21,7 @@ from app.images.image_validator import ImageValidator
 from app.images.openverse import OpenverseClient
 from app.services.approval_service import ApprovalService
 from app.services.import_service import ImportService
+from app.services.on_demand_service import OnDemandAgent
 from app.services.review_support import PhotoFinder
 
 HTTP_TIMEOUT_SECONDS = 30.0
@@ -68,6 +69,10 @@ def approvals() -> ApprovalService:
 
 def importer() -> ImportService:
     return ImportService(research(), settings().allowed_email_set)
+
+
+def on_demand_agent() -> OnDemandAgent:
+    return OnDemandAgent(settings())
 
 
 def photo_finder() -> PhotoFinder:

@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.database.repositories.generation import RunStatus, SlotClaim
-from app.graph.workflow import RunOutcome
+from app.graph.workflow import RunOutcome, TaskEvent, TaskListener
 from app.schemas.content import ContentPattern
 from app.schemas.generation import (
     ApprovalDecision,
@@ -83,8 +83,10 @@ class Workflow:
         self.runs: list[RunInfo] = []
         self.resets: list[str] = []
 
-    def start(self, run: RunInfo) -> RunOutcome:
+    def start(self, run: RunInfo, on_task: TaskListener | None = None) -> RunOutcome:
         self.runs.append(run)
+        if on_task is not None:
+            on_task(TaskEvent(node="load_research_context", finished=False))
         if self.error:
             raise self.error
         assert self.outcome is not None

@@ -27,18 +27,15 @@ from app.database.repositories.patterns import PatternRepository
 from app.database.repositories.research import ResearchRepository
 from app.database.repositories.usage import UsageRepository
 from app.llm.gateway import build_gateway
-from app.research.creators.base import CreatorPlatform
-from app.research.creators.bluesky import BlueskyPlatform
-from app.research.creators.devto import DevToPlatform
 from app.research.creators.relevance import LLMRelevanceClassifier
-from app.research.ingestion import FetchContext, ResearchProvider
-from app.research.providers.arxiv import ArxivProvider
-from app.research.providers.github import GitHubProvider
-from app.research.providers.huggingface import HuggingFaceProvider
-from app.research.providers.rss import RssProvider
+from app.research.ingestion import FetchContext
 from app.services.content_intelligence_service import run_content_intelligence
-from app.services.creator_research_service import run_creator_research
-from app.services.research_service import apply_retention, run_topic_discovery
+from app.services.creator_research_service import creator_platforms, run_creator_research
+from app.services.research_service import (
+    apply_retention,
+    run_topic_discovery,
+    topic_providers,
+)
 
 log = logging.getLogger("scripts.run_research")
 HTTP_TIMEOUT_SECONDS = 30.0
@@ -46,12 +43,7 @@ HTTP_TIMEOUT_SECONDS = 30.0
 
 def _topics(settings: Settings, http: httpx.Client, research: ResearchRepository) -> bool:
     now = datetime.now(UTC)
-    providers: list[ResearchProvider] = [
-        GitHubProvider(token=settings.github_token),
-        HuggingFaceProvider(),
-        ArxivProvider(),
-        RssProvider(),
-    ]
+    providers = topic_providers(settings.github_token)
     context = FetchContext(
         http=http,
         now=now,
@@ -84,7 +76,7 @@ def _creators(
     usage: UsageRepository,
 ) -> bool:
     now = datetime.now(UTC)
-    platforms: list[CreatorPlatform] = [BlueskyPlatform(), DevToPlatform()]
+    platforms = creator_platforms()
     context = FetchContext(
         http=http,
         now=now,

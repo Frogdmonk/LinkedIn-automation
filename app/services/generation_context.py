@@ -18,12 +18,17 @@ DEFAULT_MAX_SOURCES = 12  # bounded context (D-014: ~6K tokens per Groq request)
 DEFAULT_LOOKBACK_DAYS = 7
 DEFAULT_AVOID_TOPICS_DAYS = 14
 DEFAULT_MAX_PATTERNS = 6
+MIN_TOPIC_SOURCES = 3  # fewer all-word matches than this: widen to any-word matches
 NEVER_SUGGEST = ("device:personal_experience",)
 FACTUAL_PATTERNS = ("device:numbers_benchmarks", "hook:statistic")
 
 
 class SourceReader(Protocol):
     def top_sources(self, since: datetime, *, limit: int = ...) -> list[ContextSource]: ...
+
+    def search_sources(
+        self, query: str, since: datetime, *, limit: int = ..., any_word: bool = ...
+    ) -> list[ContextSource]: ...
 
 
 class TopicHistory(Protocol):
@@ -57,15 +62,32 @@ class RepositoryContextLoader:
         self._avoid = timedelta(days=avoid_days)
 
     def load(self, run: RunInfo) -> ResearchContext:
-        day_start = datetime.combine(run.generation_date, time.min, tzinfo=UTC)
+        """Scheduled slots: the best recent sources, and today's other slot to avoid.
+        On-demand runs: the recent sources that match the reviewer's topic (D-023)."""
+        since = datetime.combine(run.generation_date, time.min, tzinfo=UTC) - self._lookback
+        recent = self._history.recent_topics(run.generation_date - self._avoid)
+        if run.requested_topic is not None:
+            return ResearchContext(
+                sources=self._topic_sources(run.requested_topic, since),
+                recent_topics=recent,
+                other_slot_topic=None,
+            )
         other = (
             ScheduledSlot.EVENING if run.slot is ScheduledSlot.MORNING else ScheduledSlot.MORNING
         )
         return ResearchContext(
-            sources=self._sources.top_sources(day_start - self._lookback, limit=self._max_sources),
-            recent_topics=self._history.recent_topics(run.generation_date - self._avoid),
+            sources=self._sources.top_sources(since, limit=self._max_sources),
+            recent_topics=recent,
             other_slot_topic=self._history.slot_topic(run.generation_date, other),
         )
+
+    def _topic_sources(self, topic: str, since: datetime) -> list[ContextSource]:
+        sources = self._sources.search_sources(topic, since, limit=self._max_sources)
+        if len(sources) < MIN_TOPIC_SOURCES:
+            sources = self._sources.search_sources(
+                topic, since, limit=self._max_sources, any_word=True
+            )
+        return sources
 
 
 class RepositoryPatternSelector:

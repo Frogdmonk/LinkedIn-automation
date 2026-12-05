@@ -9,7 +9,7 @@ from datetime import UTC, datetime, time, timedelta
 import streamlit as st
 
 from app.dashboard import runtime
-from app.dashboard.components import empty_state, status_badge
+from app.dashboard.components import SLOT_LABELS, empty_state, status_badge
 from app.database.repositories.insights import CorpusSize, RunRecord
 from app.schemas.llm import LLMProvider, UsageTotals
 from app.schemas.post import PostStatus
@@ -51,7 +51,7 @@ def render() -> None:
         empty_state("No posts yet today. Generation runs at 08:00 and 18:00 IST.")
     for post in posts:
         left, right = st.columns([5, 1])
-        left.markdown(f"**{post.slot.value.title()}:** {post.topic}")
+        left.markdown(f"**{SLOT_LABELS[post.slot]}:** {post.topic}")
         with right:
             status_badge(post.status)
 

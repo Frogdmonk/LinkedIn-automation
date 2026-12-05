@@ -71,6 +71,20 @@ class GenerationRepository:
             status=BriefStatus(row["generation_status"]),
         )
 
+    def create_on_demand_brief(self, generation_date: date, topic: str, execution_id: UUID) -> UUID:
+        """A new on-demand brief (migration 0009): many per day, never claimed."""
+        response = execute(
+            self._client.table("daily_briefs").insert(
+                {
+                    "generation_date": generation_date.isoformat(),
+                    "scheduled_slot": ScheduledSlot.ON_DEMAND.value,
+                    "requested_topic": topic,
+                    "execution_id": str(execution_id),
+                }
+            )
+        )
+        return UUID(response.data[0]["id"])
+
     def set_brief_status(self, brief_id: UUID, status: BriefStatus) -> None:
         execute(
             self._client.table("daily_briefs")

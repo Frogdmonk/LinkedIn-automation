@@ -9,6 +9,7 @@ Lifecycle of one thread (`post-<date>-<slot>`):
   from a different process: the checkpoint lives in Postgres (verified by integration test).
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from typing import Any, Literal
@@ -66,6 +67,20 @@ NODE_NAMES = (
 
 
 @dataclass(frozen=True, slots=True)
+class TaskEvent:
+    """A node starting (`finished` False) or finishing, from LangGraph's task stream: how
+    the dashboard shows the agent's real progress (D-023)."""
+
+    node: str
+    finished: bool
+    result: Any = None
+    error: str | None = None
+
+
+type TaskListener = Callable[[TaskEvent], None]
+
+
+@dataclass(frozen=True, slots=True)
 class RunOutcome:
     status: OutcomeStatus
     thread_id: str
@@ -118,18 +133,35 @@ class GenerationWorkflow:
     def _snapshot(self, thread_id: str) -> StateSnapshot:
         return self._graph.get_state(self._config(thread_id))
 
-    def start(self, run: RunInfo) -> RunOutcome:
-        """Run a slot's thread to its next stopping point (see module docstring)."""
+    def start(self, run: RunInfo, on_task: TaskListener | None = None) -> RunOutcome:
+        """Run a slot's thread to its next stopping point (see module docstring).
+        `on_task` receives every node start and finish as it happens."""
         config = self._config(run.thread_id)
         snapshot = self._snapshot(run.thread_id)
         try:
             if not snapshot.values:
-                self._graph.invoke({"run": dump(run)}, config)
+                self._execute({"run": dump(run)}, config, on_task)
             elif snapshot.next and not snapshot.interrupts:
-                self._graph.invoke(None, config)  # continue an interrupted run
+                self._execute(None, config, on_task)  # continue an interrupted run
         except GraphRecursionError:
             return RunOutcome("failed", run.thread_id, detail="graph step limit reached")
         return self.outcome(run.thread_id)
+
+    def _execute(self, payload: Any, config: Any, on_task: TaskListener | None) -> None:
+        if on_task is None:
+            self._graph.invoke(payload, config)
+            return
+        for event in self._graph.stream(payload, config, stream_mode="tasks"):
+            finished = "result" in event
+            error = event.get("error")
+            on_task(
+                TaskEvent(
+                    node=str(event["name"]),
+                    finished=finished,
+                    result=event.get("result") if finished else None,
+                    error=str(error) if error else None,
+                )
+            )
 
     def resume(self, thread_id: str, decision: ApprovalDecision) -> RunOutcome:
         """Deliver an approval decision to a thread paused at `await_human_approval`."""

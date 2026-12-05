@@ -24,6 +24,7 @@ SEARCH_URL = "https://api.github.com/search/repositories"
 ALLOWED_HOSTS = frozenset({"api.github.com"})
 DEFAULT_TOPICS = ("llm", "ai-agents", "agentic-ai", "rag", "mcp")
 MIN_STARS = 20
+MIN_STARS_FOR_SEARCH = 3  # a reviewer's niche topic: fewer stars in a one-week window
 MAX_PER_PAGE = 100
 
 
@@ -31,10 +32,23 @@ class GitHubProvider:
     name = "github"
 
     def __init__(
-        self, *, token: SecretStr | None = None, topics: tuple[str, ...] = DEFAULT_TOPICS
+        self,
+        *,
+        token: SecretStr | None = None,
+        topics: tuple[str, ...] = DEFAULT_TOPICS,
+        search: str | None = None,
     ) -> None:
+        """`search`: free text (a reviewer's topic, D-023) instead of the default topics."""
         self._token = token
         self._topics = topics
+        self._search = search
+
+    def _queries(self, context: FetchContext) -> list[str]:
+        created = f"created:>{context.since:%Y-%m-%d}"
+        if self._search:
+            terms = self._search.replace('"', " ")
+            return [f"{terms} in:name,description,readme {created} stars:>={MIN_STARS_FOR_SEARCH}"]
+        return [f"topic:{topic} {created} stars:>={MIN_STARS}" for topic in self._topics]
 
     def _headers(self) -> dict[str, str]:
         headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
@@ -44,8 +58,7 @@ class GitHubProvider:
 
     def fetch(self, context: FetchContext) -> list[ResearchSourceIn]:
         sources: dict[str, ResearchSourceIn] = {}
-        for topic in self._topics:
-            query = f"topic:{topic} created:>{context.since:%Y-%m-%d} stars:>={MIN_STARS}"
+        for query in self._queries(context):
             response = safe_get(
                 context.http,
                 SEARCH_URL,

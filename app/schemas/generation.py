@@ -19,6 +19,7 @@ MAX_SCORE = 100
 class ScheduledSlot(StrEnum):
     MORNING = "morning"  # educational / technical / research-driven
     EVENING = "evening"  # opinion / lessons / startup perspective
+    ON_DEMAND = "on_demand"  # the reviewer's own topic, any number per day (D-023)
 
 
 class ContentFormat(StrEnum):
@@ -64,11 +65,20 @@ class RunInfo(_Frozen):
     generation_date: date
     slot: ScheduledSlot
     brief_id: UUID
+    requested_topic: str | None = None  # on-demand runs only: the reviewer's topic
+
+    @model_validator(mode="after")
+    def _topic_for_on_demand(self) -> "RunInfo":
+        if (self.slot is ScheduledSlot.ON_DEMAND) != (self.requested_topic is not None):
+            raise ValueError("on-demand runs, and only they, carry a requested topic")
+        return self
 
     @property
     def thread_id(self) -> str:
-        """Deterministic LangGraph thread per slot (D-007), so reruns resume, not duplicate."""
-        return f"post-{self.generation_date.isoformat()}-{self.slot.value}"
+        """Deterministic LangGraph thread per slot (D-007), so reruns resume, not duplicate.
+        On-demand runs are many per day, so their thread is per brief."""
+        base = f"post-{self.generation_date.isoformat()}-{self.slot.value}"
+        return f"{base}-{self.brief_id}" if self.slot is ScheduledSlot.ON_DEMAND else base
 
 
 class ContextSource(_Frozen):

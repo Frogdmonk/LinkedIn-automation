@@ -12,7 +12,15 @@ server is bound to loopback (`--server.address 127.0.0.1`).
 import streamlit as st
 
 from app.core.exceptions import AppError, NotAuthorizedError
-from app.dashboard import history, overview, research_pages, runtime, settings_page, studio
+from app.dashboard import (
+    agent_page,
+    history,
+    overview,
+    research_pages,
+    runtime,
+    settings_page,
+    studio,
+)
 from app.dashboard.components import show_error
 
 st.set_page_config(
@@ -60,6 +68,8 @@ def main() -> None:
         [
             st.Page(studio.render, title="Approval Studio", icon=":material/edit_note:",
                     url_path="studio", default=True),
+            st.Page(agent_page.render, title="Run agent", icon=":material/smart_toy:",
+                    url_path="agent"),
             st.Page(overview.render, title="Overview", icon=":material/dashboard:",
                     url_path="overview"),
             st.Page(history.render, title="Content History", icon=":material/history:",

@@ -4,6 +4,7 @@ import pytest
 
 from app.core.exceptions import WorkflowStateError
 from app.graph.routing import GraphLimits
+from app.graph.workflow import TaskEvent
 from app.schemas.generation import ApprovalDecision, ImageChoice, PublishResult
 from tests.support.graph_fakes import (
     PHOTO,
@@ -148,3 +149,12 @@ def test_factual_failure_after_brief_cap_gets_a_rewrite() -> None:
     outcome = workflow(fakes, GraphLimits(max_brief_attempts=2)).start(RUN)
     assert outcome.status == "awaiting_approval"
     assert (fakes.calls["brief"], fakes.calls["write"]) == (2, 3)
+
+
+def test_task_stream_reports_a_failing_node() -> None:
+    events: list[TaskEvent] = []
+    with pytest.raises(RuntimeError):
+        workflow(Fakes(validator_crashes=1)).start(RUN, on_task=events.append)
+    failed = [e for e in events if e.error]
+    assert [e.node for e in failed] == ["validate_post"]
+    assert failed[0].finished  # a node that raised still finishes, with its error

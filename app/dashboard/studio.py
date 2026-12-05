@@ -19,6 +19,7 @@ from streamlit.delta_generator import DeltaGenerator
 
 from app.dashboard import runtime
 from app.dashboard.components import (
+    SLOT_LABELS,
     image_preview,
     linkedin_preview,
     measured,
@@ -34,7 +35,6 @@ from app.services.approval_service import PostEdit
 from app.services.content_service import generation_date
 from app.services.review_support import review_checks
 
-SLOT_TITLES = {"morning": "Morning post", "evening": "Evening post"}
 GRID_COLUMNS = 3
 
 
@@ -62,12 +62,14 @@ def render() -> None:
         return
     for post in posts:
         with st.container(border=True):
-            _post(post)
+            post_card(post)
 
 
-def _post(post: PostReview) -> None:
+def post_card(post: PostReview) -> None:
+    """One post with everything a reviewer needs and every action (also used by the
+    agent page for the post it just wrote)."""
     head, badge = st.columns([5, 1])
-    head.subheader(f"{SLOT_TITLES[post.slot.value]}: {post.topic}")
+    head.subheader(f"{SLOT_LABELS[post.slot]} post: {post.topic}")
     with badge:
         status_badge(post.status)
     fmt = post.content_format.value.replace("_", " ") if post.content_format else "unknown format"

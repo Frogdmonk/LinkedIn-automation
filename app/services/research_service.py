@@ -2,13 +2,19 @@
 
 import logging
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Protocol
 
+from pydantic import SecretStr
+
 from app.core.exceptions import AppError, FetchError
 from app.research.ingestion import FetchContext, ResearchProvider
+from app.research.providers.arxiv import ArxivProvider
+from app.research.providers.github import GitHubProvider
+from app.research.providers.huggingface import HuggingFaceProvider
+from app.research.providers.rss import RssProvider
 from app.research.ranking import rank_source
 from app.schemas.research import CollectionMethod, ResearchSourceIn
 
@@ -19,8 +25,21 @@ MAX_PROVIDER_SHARE = 0.4
 log = logging.getLogger(__name__)
 
 
+def topic_providers(
+    github_token: SecretStr | None, search: str | None = None
+) -> list[ResearchProvider]:
+    """The topic-discovery providers. With `search` (a reviewer's topic, D-023) GitHub,
+    Hugging Face and arXiv search for it; RSS feeds are fixed and filtered by relevance."""
+    return [
+        GitHubProvider(token=github_token, search=search),
+        HuggingFaceProvider(search=search),
+        ArxivProvider(search=search),
+        RssProvider(),
+    ]
+
+
 class SourceStore(Protocol):
-    def upsert_sources(self, sources: Sequence[ResearchSourceIn]) -> dict[str, object]: ...
+    def upsert_sources(self, sources: Sequence[ResearchSourceIn]) -> Mapping[str, object]: ...
 
 
 @dataclass(frozen=True, slots=True)

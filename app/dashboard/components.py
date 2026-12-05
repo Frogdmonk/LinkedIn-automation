@@ -9,6 +9,7 @@ import streamlit as st
 
 from app.core.exceptions import AppError
 from app.images.render import render_png
+from app.schemas.generation import ScheduledSlot
 from app.schemas.post import PostStatus
 from app.schemas.review import ImageView, PostVersionView
 
@@ -27,6 +28,11 @@ STATUS_STYLE: dict[PostStatus, tuple[str, BadgeColor, str]] = {
     PostStatus.ARCHIVED: ("Archived", "gray", ":material/inventory_2:"),
 }
 UNAVAILABLE = "Unavailable"
+SLOT_LABELS = {
+    ScheduledSlot.MORNING: "Morning",
+    ScheduledSlot.EVENING: "Evening",
+    ScheduledSlot.ON_DEMAND: "On-demand",
+}
 PREVIEW_STYLE = (
     "background:#fff;color:#191919;border:1px solid #e0dfdc;border-radius:8px;"
     "padding:16px;font:14px/1.45 -apple-system,'Segoe UI',Roboto,sans-serif;"

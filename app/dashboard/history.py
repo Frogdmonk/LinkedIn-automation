@@ -5,7 +5,7 @@ from datetime import timedelta
 import streamlit as st
 
 from app.dashboard import runtime
-from app.dashboard.components import STATUS_STYLE, empty_state, measured
+from app.dashboard.components import SLOT_LABELS, STATUS_STYLE, empty_state, measured
 from app.schemas.generation import ContentFormat
 from app.schemas.post import PostStatus
 from app.services.content_service import generation_date
@@ -46,7 +46,7 @@ def render() -> None:
         [
             {
                 "date": r.generation_date,
-                "slot": r.slot.value,
+                "slot": SLOT_LABELS[r.slot],
                 "topic": r.topic,
                 "format": r.content_format.value.replace("_", " ") if r.content_format else "",
                 "status": STATUS_STYLE[r.status][0],

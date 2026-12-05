@@ -66,6 +66,10 @@ SLOT_BRIEFS = {
         "EVENING post: an engineering opinion, lesson or startup perspective. Take a clear, "
         "well-argued position on a practical challenge."
     ),
+    ScheduledSlot.ON_DEMAND: (
+        "ON-DEMAND post on a topic the author chose: educational or opinionated, whichever "
+        "the evidence supports best."
+    ),
 }
 FORMAT_GUIDE = {
     ContentFormat.TECHNICAL_EXPLAINER: "explain how something works and why it matters",
@@ -111,10 +115,19 @@ def topic_messages(
     content_format: ContentFormat,
     avoid_topics: Sequence[str],
     feedback: Sequence[str],
+    fixed_topic: str | None = None,
 ) -> list[ChatMessage]:
+    """With `fixed_topic` (an on-demand run, D-023) the author has chosen the topic: the
+    model chooses only the angle, the rationale and the supporting sources."""
+    task = (
+        f'The author has chosen the topic: "{fixed_topic}". Keep it exactly as the topic '
+        "field, and choose the angle and the supporting sources for it."
+        if fixed_topic
+        else "Choose ONE topic for today's post."
+    )
     system = (
         "You are the editor of a LinkedIn account for AI engineers (generative AI, agentic AI, "
-        "RAG, LLM engineering). Choose ONE topic for today's post.\n"
+        f"RAG, LLM engineering). {task}\n"
         f"{SLOT_BRIEFS[slot]}\n"
         f"Required format: {content_format.value} ({FORMAT_GUIDE[content_format]}).\n"
         "Rules: the topic must be grounded in the sources: list the indices of the sources "

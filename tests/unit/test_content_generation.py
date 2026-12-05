@@ -386,3 +386,17 @@ def test_writer_strips_citation_markers_but_not_years() -> None:
         BRIEF, [], RUN, []
     )
     assert draft.body == "PrismGuard emits signals. False positives fell 40% (2026)."
+
+
+def test_a_chosen_topic_is_kept_even_if_it_repeats() -> None:
+    chosen = RUN.model_copy(
+        update={"slot": ScheduledSlot.ON_DEMAND, "requested_topic": "Evaluating RAG pipelines"}
+    )
+    gateway = FakeGateway({"topic_selection": [proposal("Something else entirely", [0])]})
+    choice = TopicAgent(gateway, ledger()).select(CONTEXT, chosen)
+    assert choice.topic == "Evaluating RAG pipelines"  # also a recent topic: still kept
+    assert len(gateway.calls) == 1
+    system = gateway.calls[0]["messages"][0].content
+    assert 'The author has chosen the topic: "Evaluating RAG pipelines"' in system
+    assert "ON-DEMAND" in system
+    assert choice.content_format in SLOT_FORMATS[ScheduledSlot.ON_DEMAND]

@@ -440,3 +440,35 @@ The external facts behind these decisions were checked against official document
   - On 2026-12-04 the two live drafts were approved through a local dashboard session that ran under the placeholder identity `reviewer@example.com`. Request logs show an interactive session; automated tests are ruled out by a write tripwire.
   - `docs/DEPLOYMENT.md` and `.env.example` now say that `DASHBOARD_DEV_EMAIL` must be the reviewer's own email, because it is what the audit trail records.
   - Regenerate and change topic need a slot to hold more than one post: an archived post plus a replacement. That requires relaxing `generated_posts.brief_id` uniqueness to non-archived posts, and keeping the old topic for de-duplication. Tracked as T8.12.
+
+## D-023 — On-demand agent: research and write on the reviewer's topic, with a live task list
+
+- Date: 2026-12-05
+- Status: Accepted (the owner asked for it on 2026-12-05; output goes to the approval queue, by the owner's choice)
+- Context:
+  - The owner wanted to set a topic and the number of creators and posts, run the agent, and watch each task tick off as it finished, ending with the post.
+  - Scheduled slots allow one brief per day each (plan.md §19).
+- Decision:
+  1. **Slot (migrations 0009–0010).**
+     - A third `scheduled_slot`, `on_demand`, allows any number of briefs per day; uniqueness now applies to morning and evening only, through a partial index.
+     - `daily_briefs.requested_topic` records the request and is required exactly for on-demand briefs.
+     - `claim_generation_slot` refuses on-demand.
+     - On-demand LangGraph threads include the brief ID.
+  2. **Research follows the topic.**
+     - Providers take an optional search term: GitHub free-text repository search, Hugging Face `search`, arXiv phrase within the AI categories, Bluesky query, dev.to tags from the topic's words. RSS stays fixed and relevance-filtered.
+     - Scheduled runs are unchanged.
+     - Shared builders (`topic_providers`, `creator_platforms`) serve the scheduled script and the agent.
+     - Creator research looks back 7 days for on-demand runs, not 48 hours, because a chosen topic is often niche.
+  3. **Evidence.** The generation context comes from full-text search over recent sources for the topic, widening to any-word matching when fewer than 3 sources match all words. The topic agent keeps the requested topic exactly and chooses only the angle and sources; there is no repeat check, because the reviewer chose the topic.
+  4. **Live progress from the real graph.**
+     - `GenerationWorkflow.start(on_task=...)` streams LangGraph task events; each node start or finish updates one task-list step, with a one-line result.
+     - The page polls a thread-safe progress log every second while a background thread runs the job, so navigation cannot cut a run short.
+     - One run at a time per server, because a run costs roughly 25–40K of Groq's 200K daily tokens.
+     - When generation fails, the step where it stopped is marked failed with the reason.
+  5. **Output.** The post is saved `pending_review` like a scheduled post, shown on the page with full studio actions, and listed in the Approval Studio and history.
+- Consequences:
+  - Two bugs were found by running it live.
+    - Migration 0009 missed the `workflow_runs.scheduled_slot` check. The enum drift guard now also checks that table, migration 0010 fixed it, and an integration test runs two on-demand posts on one day against real Postgres.
+    - A pre-graph failure left the task list silent; it is now marked.
+  - In the live check on 2026-12-05, "AI agent memory" with 5 creators and 5 posts failed the quality gate at 79/100. With 10 creators and 10 posts it passed: 13 steps ticked, score 80/100, 1% overlap, saved for approval.
+  - Creator research stored no posts for that topic even over 7 days. Why its filters dropped them is follow-up T8.14.

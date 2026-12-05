@@ -56,8 +56,8 @@ A human reviews, edits and approves each draft in a Streamlit dashboard. Publish
 | Images | `app/images/` | LLM design spec → deterministic SVG in ten formats and three canvases (portrait default) → quality gate with correction → 2× PNG ✅ (primary), Openverse CC0/PDM search ✅, validation ✅, deterministic fallback ✅ (D-011, D-015, D-019, D-020) |
 | Orchestration | `app/graph/` | typed state ✅, 13 nodes over 12 service contracts ✅, bounded routing ✅, Postgres checkpoints in a private schema ✅, slot runner and ledger ✅ (D-007, D-018) |
 | Publishing | `app/publishing/` | LinkedIn OAuth, image upload, post creation, publishing service (D-013) |
-| Services | `app/services/` | content service and DraftStore ✅, post validation ✅, originality ✅, diversity ledger ✅, evaluation harness ✅, research ✅, approval service ✅, review support (advisory checks, validated photo search) ✅, research import ✅ |
-| UI | `app/dashboard/` | Streamlit pages ✅ (Approval Studio, Overview, Content History, Top Research, Trend Intelligence, Creator Intelligence, Settings): presentation only, every action calls a service; Google sign-in plus allowlist (D-010, D-022) |
+| Services | `app/services/` | content service and DraftStore ✅, post validation ✅, originality ✅, diversity ledger ✅, evaluation harness ✅, research ✅, approval service ✅, review support (advisory checks, validated photo search) ✅, research import ✅, on-demand agent ✅ (topic research, live progress, D-023) |
+| UI | `app/dashboard/` | Streamlit pages ✅ (Approval Studio, Run agent with a live task list (D-023), Overview, Content History, Top Research, Trend Intelligence, Creator Intelligence, Settings): presentation only, every action calls a service; Google sign-in plus allowlist (D-010, D-022) |
 
 Dependency direction: `dashboard → services → (graph, agents, publishing) → (llm, research, images) → (database, schemas, core)`. Lower layers never import higher ones.
 

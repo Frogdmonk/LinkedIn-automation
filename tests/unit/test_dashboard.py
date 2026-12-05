@@ -155,6 +155,9 @@ class FakeReviews:
     def posts_for_date(self, day: date) -> list[PostReview]:
         return self.posts
 
+    def post(self, post_id: UUID) -> PostReview | None:
+        return next((p for p in self.posts if p.post_id == post_id), None)
+
     def candidates(self, post_id: UUID) -> list[CandidateView]:
         return [
             CandidateView(image=GENERATED, rank=1, relevance_score=90),

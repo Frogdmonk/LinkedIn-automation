@@ -501,6 +501,23 @@ Verify every external capability against official documentation. Don't invent AP
   - Archive the current post and re-run its slot, optionally excluding the old topic.
   - Needs: `generated_posts.brief_id` and `thread_id` unique among non-archived posts only; `save_generated_draft` ignoring archived posts; the archived topic kept for de-duplication (the slot claim clears the brief's topic); and the run triggered from the dashboard or by `workflow_dispatch` (Phase 10).
 
+- [x] **T8.13 — On-demand agent with a live task list** (D-023) · deps: T7.9, T8.4
+  - Owner request (2026-12-05): set a topic and the number of creators and posts, watch the agent's tasks tick off, and get the post at the end, saved to the approval queue.
+  - 2026-12-05:
+    - Migrations 0009-0010 add the on-demand slot and `requested_topic`.
+    - Providers search the topic, and the evidence comes from full-text search on it.
+    - The topic agent keeps the chosen topic.
+    - Task events are streamed from LangGraph, and the job runs in a background thread with a once-a-second task list.
+    - The **Run agent** page shows the post card when the run finishes.
+  - Tests:
+    - 26 agent unit tests and 12 page tests.
+    - An integration test on real Postgres runs two on-demand posts on one day.
+    - The enum drift guard now covers `workflow_runs`.
+  - Live check: the first run failed the quality gate at 79/100 (correctly refused). The second run passed with 13 of 13 steps ticked and the post saved.
+- [ ] **T8.14 — Creator research on niche topics stores no posts** · deps: T4.5, T8.13
+  - "AI agent memory" found 10 creators but stored 0 top posts, even with a 7-day window.
+  - Report the scored and filtered counts per filter (interactions threshold, relevance classifier), and decide whether on-demand runs need lower thresholds.
+
 **Phase 8 gate:** every control is wired to a backend operation and verified manually with a checklist. No hardcoded statistics anywhere.
 
 ---

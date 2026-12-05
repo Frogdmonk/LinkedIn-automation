@@ -14,7 +14,7 @@ from postgrest.types import CountMethod
 from supabase import Client
 
 from app.database.repositories.base import MAX_PAGE_SIZE, execute, page_bounds
-from app.schemas.generation import ContentFormat
+from app.schemas.generation import ContentFormat, ScheduledSlot
 from app.schemas.post import PostStatus
 from app.schemas.review import (
     ApprovalView,
@@ -26,6 +26,7 @@ from app.schemas.review import (
     SourceView,
 )
 
+_SLOT_ORDER = {slot: i for i, slot in enumerate(ScheduledSlot)}  # morning, evening, on-demand
 _IMAGE = (
     "id,provider,license_code,image_url,landing_url,creator_name,attribution_text,"
     "svg_markup,width,height"
@@ -109,7 +110,7 @@ class ReviewRepository:
             .eq("daily_briefs.generation_date", generation_date.isoformat())
             .limit(MAX_PAGE_SIZE)
         )
-        return sorted((_review(r) for r in response.data), key=lambda p: p.slot != "morning")
+        return sorted((_review(r) for r in response.data), key=lambda p: _SLOT_ORDER[p.slot])
 
     def post(self, post_id: UUID) -> PostReview | None:
         response = execute(

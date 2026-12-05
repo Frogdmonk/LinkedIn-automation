@@ -34,6 +34,11 @@ SLOT_FORMATS: dict[ScheduledSlot, tuple[ContentFormat, ...]] = {
         ContentFormat.MYTH_VS_REALITY,
     ),
 }
+# An on-demand post can take any format: whichever was used least recently overall.
+SLOT_FORMATS[ScheduledSlot.ON_DEMAND] = (
+    *SLOT_FORMATS[ScheduledSlot.MORNING],
+    *SLOT_FORMATS[ScheduledSlot.EVENING],
+)
 TOPIC_OVERLAP_LIMIT = 0.5  # Jaccard similarity of content words that makes topics "the same"
 STEM_CHARS = 6
 RECENT_STYLES = 4  # hook/structure combinations of the last N posts are not reused

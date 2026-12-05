@@ -24,8 +24,9 @@ from app.schemas.research import (
 QUERY_URL = "https://export.arxiv.org/api/query"
 ALLOWED_HOSTS = frozenset({"export.arxiv.org"})
 ARXIV = "{http://arxiv.org/schemas/atom}"
+CATEGORIES = "(cat:cs.AI OR cat:cs.CL OR cat:cs.LG OR cat:cs.MA)"
 SEARCH_QUERY = (
-    "(cat:cs.AI OR cat:cs.CL OR cat:cs.LG OR cat:cs.MA) AND "
+    f"{CATEGORIES} AND "
     '(abs:agent OR abs:agentic OR abs:"language model" OR abs:"retrieval augmented")'
 )
 _VERSION_SUFFIX = re.compile(r"v\d+$")
@@ -34,13 +35,21 @@ _VERSION_SUFFIX = re.compile(r"v\d+$")
 class ArxivProvider:
     name = "arxiv"
 
+    def __init__(self, search: str | None = None) -> None:
+        """`search`: a reviewer's topic phrase, kept within the AI categories (D-023)."""
+        self._query = (
+            f'{CATEGORIES} AND all:"{search.replace(chr(34), " ").strip()}"'
+            if search
+            else SEARCH_QUERY
+        )
+
     def fetch(self, context: FetchContext) -> list[ResearchSourceIn]:
         response = safe_get(
             context.http,
             QUERY_URL,
             allowed_hosts=ALLOWED_HOSTS,
             params={
-                "search_query": SEARCH_QUERY,
+                "search_query": self._query,
                 "sortBy": "submittedDate",
                 "sortOrder": "descending",
                 "max_results": context.limit,

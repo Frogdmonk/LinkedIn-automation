@@ -138,21 +138,25 @@ class TopicAgent:
     def select(self, context: ResearchContext, run: RunInfo) -> TopicChoice:
         content_format = self._ledger.next_format(run.slot, run.generation_date)
         avoid = [t for t in (context.other_slot_topic, *context.recent_topics) if t]
+        fixed = run.requested_topic
         feedback: list[str] = []
         for _ in range(MAX_TOPIC_ATTEMPTS):
             proposal = self._gateway.generate_structured(
                 task_name="topic_selection",
-                messages=topic_messages(context.sources, run.slot, content_format, avoid, feedback),
+                messages=topic_messages(
+                    context.sources, run.slot, content_format, avoid, feedback, fixed
+                ),
                 schema=TopicProposal,
                 max_output_tokens=TOPIC_TOKENS,
                 temperature=0.4,
                 reasoning_effort="low",
             )
-            repeat = self._ledger.repeated_topic(proposal.topic, avoid)
+            # A topic the author chose is kept as asked, even if it repeats a recent one.
+            repeat = None if fixed else self._ledger.repeated_topic(proposal.topic, avoid)
             if repeat is None:
                 sources = _pick(context.sources, proposal.source_indices)[:MAX_TOPIC_SOURCES]
                 return TopicChoice(
-                    topic=proposal.topic,
+                    topic=fixed or proposal.topic,
                     angle=proposal.angle,
                     content_format=content_format,
                     rationale=proposal.rationale,

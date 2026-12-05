@@ -25,12 +25,19 @@ ALLOWED_HOSTS = frozenset({"huggingface.co"})
 class HuggingFaceProvider:
     name = "huggingface"
 
+    def __init__(self, search: str | None = None) -> None:
+        """`search`: a reviewer's topic (D-023); the Hub matches it against model IDs."""
+        self._search = search
+
     def fetch(self, context: FetchContext) -> list[ResearchSourceIn]:
+        params: dict[str, str | int] = {"sort": "trendingScore", "limit": context.limit}
+        if self._search:
+            params["search"] = self._search
         response = safe_get(
             context.http,
             MODELS_URL,
             allowed_hosts=ALLOWED_HOSTS,
-            params={"sort": "trendingScore", "limit": context.limit},
+            params=params,
             resolver=context.resolver,
         )
         return [

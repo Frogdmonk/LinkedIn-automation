@@ -192,6 +192,7 @@ def test_services_are_wired(monkeypatch: pytest.MonkeyPatch, dev_settings: Setti
             runtime.research,
             runtime.importer,
             runtime.photo_finder,
+            runtime.on_demand_agent,
         ):
             assert factory() is not None
     finally:
