@@ -720,7 +720,7 @@ def openverse_result(i: int, **overrides: Any) -> dict[str, Any]:
         "width": 1600,
         "height": 900,
         "mature": False,
-        "tags": [{"name": "server"}, {"name": "datacenter"}],
+        "tags": [{"name": "server"}, {"name": "datacenter"}, {"name": "rack"}],
     }
     return base | overrides
 
@@ -730,7 +730,13 @@ class TestOpenverse:
         requests: list[httpx.Request] = []
         results = [
             openverse_result(1),
-            openverse_result(2, title="Circuit board macro", tags=[]),
+            openverse_result(
+                2,
+                title="Circuit board macro",
+                tags=[{"name": "pcb"}, {"name": "chip"}, {"name": "macro"}],
+            ),
+            openverse_result(9, title="Server room", tags=[]),  # unknown content
+            openverse_result(10, title="Team Meeting"),  # people
             openverse_result(3, license="by"),
             openverse_result(4, tags=[{"name": "woman"}]),
             openverse_result(5, width=400),

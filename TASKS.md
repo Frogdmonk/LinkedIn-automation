@@ -46,7 +46,8 @@ Plus a dead-code review (unused imports, functions, classes, dependencies, unrea
 - **Phase 5 complete** (gate passed). The LangGraph workflow, checkpoints, slot claiming and the ledger work and are tested.
 - **Phase 6 complete** (gate passed). The image engine works, upgraded to the D-020 visual content engine: ten formats, portrait default, quality gate with correction, Openverse photos and a deterministic fallback.
 - **Phase 7 gate partially passed** (D-021). The morning and evening live runs produced two validated drafts on distinct topics, with sources and image candidates, now awaiting approval. The deterministic evaluation passes. The live evaluation baseline (T7.10) is pending, because Groq's daily token cap was exhausted on 2026-12-04.
-- Next: Phase 8, the Streamlit dashboard: review, edit, approve and reject.
+- **Phase 8 gate partially passed** (D-022). All seven pages and the approval service work and are tested. Remaining: the reviewer's manual checklist (T8.11), regenerate and change topic (T8.12), and the Google OAuth client for deployment.
+- Next: Phase 9, LinkedIn publishing.
 - Credentials: Supabase, Groq and OpenRouter are all configured and verified live.
 
 ---
@@ -249,7 +250,7 @@ Verify every external capability against official documentation. Don't invent AP
 - [/] **T4.2 — Ingestion providers** · deps: T4.1, T1.7
   - CSV import, JSON import, manual URL submission (stores the URL as *discovered, not authorised*, with no fetching of LinkedIn content), user-pasted text, GitHub repositories and releases, Hugging Face models and datasets, arXiv papers, and allowlisted RSS feeds.
   - Each provider: SSRF-safe fetch, timeouts, rate limiting, and a retrieval fingerprint to skip unchanged sources.
-  - 2026-12-04: Live and working: GitHub, Hugging Face, arXiv and RSS (6 feeds) through `safe_get` (SSRF checks on every redirect, size cap, `defusedxml` for untrusted XML). Creator posts come from Bluesky and dev.to (D-017). **Remaining:** CSV/JSON import, manual URL submission and user-pasted text, built with the dashboard import UI in T8.5, their first consumer.
+  - 2026-12-04: Live and working: GitHub, Hugging Face, arXiv and RSS (6 feeds) through `safe_get` (SSRF checks on every redirect, size cap, `defusedxml` for untrusted XML). Creator posts come from Bluesky and dev.to (D-017). **Remaining:** CSV/JSON import, manual URL submission and user-pasted text, built with the dashboard import UI in T8.5, their first consumer. 2026-12-05: CSV/JSON import done (T8.5). **Remaining:** manual URL submission and user-pasted text.
 - [x] **T4.3 — Validation and normalisation** (`app/research/normalization.py`) · deps: T4.1, T2.7
   - 2026-12-04: Done through the Pydantic schemas (validated URLs, aware datetimes, null metrics stay null, metrics need an observation time) and `canonicalize_url`. No separate module was needed (CLAUDE.md §22).
 - [x] **T4.4 — Deduplication** (`app/research/deduplication.py`) · deps: T2.7
@@ -442,31 +443,63 @@ Verify every external capability against official documentation. Don't invent AP
 
 ## Phase 8 — Streamlit dashboard
 
-- [ ] **T8.1 — App shell and authentication** (`app/dashboard/main.py`) · deps: T1.8 (D-AUTH)
+- [x] **T8.1 — App shell and authentication** (`app/dashboard/main.py`) · deps: T1.8 (D-AUTH)
   - Login is required. Only an authorised user can approve or publish. A neutral theme following plan §21 (no gradients, restrained icons).
-- [ ] **T8.2 — Shared components** (`app/dashboard/components/`)
+  - 2026-12-05: `app/dashboard/main.py` and `runtime.py`:
+    - `st.login` (Google OIDC) plus `ALLOWED_EMAILS`, checked on every run.
+    - A loopback-only `DASHBOARD_DEV_EMAIL` for local work.
+    - Neutral theme and minimal toolbar in `.streamlit/config.toml`.
+    - Setup in `docs/DEPLOYMENT.md`. **External:** a Google OAuth client is needed before deploying.
+- [x] **T8.2 — Shared components** (`app/dashboard/components/`)
   - Status badge (nine statuses, each visually distinct), measured-versus-unavailable value display, sample-data label, empty states, sanitised error display.
-- [ ] **T8.3 — Overview page**
+  - 2026-12-05: `app/dashboard/components.py`:
+    - nine distinct status badges (colour plus icon);
+    - `measured()`, which shows "Unavailable" and never a zero;
+    - sanitised errors, empty states, the escaped LinkedIn-style preview, and image rendering with attribution.
+- [x] **T8.3 — Overview page**
   - Today's posts, pending approvals, published posts, failed runs, research corpus size, creator coverage and API usage. All live queries.
-- [ ] **T8.4 — Content Approval Studio (primary page)**
+  - 2026-12-05: today's posts, live status counts, corpus size, creators, LLM usage against budgets, and recent failed runs (reasons truncated in a table). Reads are cached for 60 s and cleared after any action.
+- [/] **T8.4 — Content Approval Studio (primary page)**
   - Morning and evening cards, a LinkedIn-style preview, the image shown prominently with attribution, why the topic was chosen, the source list with links, quality score breakdown and factuality status.
   - Actions: edit (creates a new version and invalidates any approval), regenerate, change topic, change image (from candidates or a new search), approve (records user, timestamp, version, image and text hash), reject, save draft, schedule, publish, copy post, download image.
   - Every action calls a service; none mutates the database from the UI directly.
-- [ ] **T8.5 — Creator Intelligence page**
+  - 2026-12-05, PARTIALLY COMPLETE:
+    - Each post card shows topic, rationale, LinkedIn-style preview, image with attribution, linked sources, brief facts, quality breakdown, advisory checks on the current text, and readiness.
+    - Actions: approve, reject with reason, edit (new version; approval revoked), change image (earlier candidates or a validated Openverse search), schedule a reminder, copy text, and download a 2× PNG.
+    - **Not built:** regenerate and change topic need a slot to hold an archived post plus its replacement (T8.12). Publish arrives with Phase 9; until then the manual path (copy and download) is the documented route (D-013).
+- [x] **T8.5 — Creator Intelligence page**
   - Paginated list, categories, scores, coverage, post counts, last research timestamp, and CSV/JSON import through the research service.
-- [ ] **T8.6 — Top Research page**
+  - 2026-12-05: paginated creators with categories, relevance, post counts (one aggregate query), access status and last research time.
+    - CSV/JSON import of user-provided research posts (`app/services/import_service.py`): row-level validation and a preview before import. The import is allowlist-checked and deduplicated by the database.
+- [x] **T8.6 — Top Research page**
   - Paginated, with measured and unavailable values clearly distinguished.
-- [ ] **T8.7 — Trend Intelligence page**
+  - 2026-12-05: paginated by engagement score. Every missing metric shows as Unavailable, and fixtures are labelled Sample data.
+- [x] **T8.7 — Trend Intelligence page**
   - Emerging topics, frequency, repositories, sources.
-- [ ] **T8.8 — Content History page**
+  - 2026-12-05: topic frequency this week against last (exact head counts, emerging first), plus trending repositories, new models and datasets, papers, and releases.
+- [x] **T8.8 — Content History page**
   - Filters for date, category and status, with server-side pagination.
-- [ ] **T8.9 — Settings page**
+  - 2026-12-05: date range, category (content format) and status filters, applied in the database, with server-side pagination and a total count.
+- [x] **T8.9 — Settings page**
   - Provider, image provider, LinkedIn and database status, schedule and usage. Secrets are masked; key values are never shown.
-- [ ] **T8.10 — Approval service** (`app/services/approval_service.py`) · deps: T2.6
+  - 2026-12-05: provider, image, LinkedIn and database status (credentials shown only as Configured or Missing; tested to show no key text), schedule, thresholds and budgets.
+- [x] **T8.10 — Approval service** (`app/services/approval_service.py`) · deps: T2.6
   - Approve, reject and invalidate on edit. Approval history is append-only.
   - Tests: an edit after approval requires reapproval, and a stale approval is rejected.
-- [ ] **T8.11 — Dashboard verification**
+  - 2026-12-05: `app/services/approval_service.py`, migration 0008 (compare-and-set functions and the append-only `post_events`), and `ReviewRepository`.
+    - Integration tests on real Postgres, in a rolled-back schema: an edit after approval requires reapproval; a stale screen cannot approve or overwrite; events are append-only.
+- [/] **T8.11 — Dashboard verification**
   - Run locally against a real database. Exercise every control. Check caching (read-only queries only; never cache mutations or credentials). Confirm there are no unnecessary reruns.
+  - 2026-12-05, PARTIALLY COMPLETE:
+    - 23 AppTest tests drive every page and control against fake services: each button calls the right service, errors are sanitised and empty states show.
+    - A real-browser run on real data checked rendering (zero console errors from the root URL) and a live photo search.
+    - A write tripwire shows the tests never touch the database.
+    - **Remaining:** the reviewer runs the manual checklist below for mutating controls on real posts. Automation did not approve or reject real posts.
+    - Checklist: approve → badge Approved; edit → version 2, approval revoked; schedule a reminder; change image; reject with a reason; import a CSV; confirm Settings shows no key text.
+
+- [ ] **T8.12 — Regenerate and change topic** · deps: T7.9, T8.4
+  - Archive the current post and re-run its slot, optionally excluding the old topic.
+  - Needs: `generated_posts.brief_id` and `thread_id` unique among non-archived posts only; `save_generated_draft` ignoring archived posts; the archived topic kept for de-duplication (the slot claim clears the brief's topic); and the run triggered from the dashboard or by `workflow_dispatch` (Phase 10).
 
 **Phase 8 gate:** every control is wired to a backend operation and verified manually with a checklist. No hardcoded statistics anywhere.
 

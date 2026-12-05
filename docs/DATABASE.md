@@ -35,6 +35,7 @@ uv run python scripts/migrate_database.py           # apply them
 | `daily_briefs`, `brief_sources` | one research brief per generation slot | **unique `(generation_date, scheduled_slot)`**: the evening run cannot create a second morning post; each source link references exactly one source or post |
 | `generated_posts`, `post_versions` | drafts and every edit | one post per brief; LangGraph `thread_id` unique; status limited to the nine plan.md §11 values; `scheduled` requires `scheduled_for` (a reminder only, D-004) |
 | `images`, `image_candidates` | visuals and ranked alternatives per post | providers `generated` (requires SVG, licence `original`) or `openverse` (requires CC0/PDM licence and a landing URL, D-015); `(provider, asset_id)` unique, so no re-downloads |
+| `post_events` | review audit trail (0008) | one row per approve, reject, edit, image change or schedule, with its actor; **append-only trigger** |
 | `approvals` | approval audit trail | references an existing post version; at most one active approval per post; **append-only trigger**: no deletes, and only one-time revocation |
 | `publishing_logs` | every publish attempt | unique idempotency key; `succeeded` requires `published_at`, plus an external post ID for LinkedIn; at most one success per post |
 | `workflow_runs`, `dead_letters` | execution ledger and unrecoverable jobs | finished runs need `completed_at`; failed runs need a reason |
@@ -47,9 +48,10 @@ Atomic multi-row operations are Postgres functions, added with the services that
 | Function | Migration | What it does |
 |---|---|---|
 | `claim_generation_slot(date, slot, execution_id)` | 0006 | claims a slot, or reports that it is in progress or done; a failed slot is reset for a fresh retry |
+| `approve_post`, `reject_post`, `edit_post`, `change_post_image`, `schedule_post` | 0008 | review actions (D-022): each locks the post and compares the status (and version, hash and image for approvals and edits) the reviewer saw. A mismatch raises `PT409` (HTTP 409). An edit or image change revokes the active approval and returns the post to review. Each action writes a `post_events` row |
 | `save_generated_draft(jsonb)` | 0007 | in one transaction: records the brief (topic, format, research summary), links its sources, stores the image (an Openverse asset once), and creates the `pending_review` post, its version 1 with the content hash, and its rank-1 image candidate. **Idempotent:** a re-run returns the post already stored for the brief |
 
-Approval, revocation on edit and publishing functions follow in T8.10 and T9.4. The LangGraph checkpointer creates its own tables via `setup()`, run by the migration script.
+Publishing functions follow in T9.4. The LangGraph checkpointer creates its own tables via `setup()`, run by the migration script.
 
 ## Verification
 

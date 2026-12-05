@@ -1,0 +1,14 @@
+# Dashboard look and behaviour (plan.md §21: neutral, professional, no decoration).
+# Secrets live in .streamlit/secrets.toml, which is git-ignored.
+[theme]
+base = "light"
+primaryColor = "#1F4FBF"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F6F7F9"
+textColor = "#1B1F24"
+
+[client]
+toolbarMode = "minimal"  # no developer menu or Deploy button for the reviewer
+
+[browser]
+gatherUsageStats = false

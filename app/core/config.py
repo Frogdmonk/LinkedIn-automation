@@ -112,6 +112,13 @@ class Settings(BaseSettings):
     originality_max_similarity: float = Field(default=0.3, gt=0, le=1)
     originality_recent_days: PositiveInt = 60
 
+    # Dashboard (D-010): comma-separated emails allowed to review and publish. Checked on
+    # every page and again inside every mutating service call.
+    allowed_emails: str = ""
+    # Local development only: an identity honoured solely when the Streamlit server listens
+    # on loopback (unreachable from other machines), for running without the OIDC client.
+    dashboard_dev_email: str | None = None
+
     @field_validator("supabase_url")
     @classmethod
     def _require_https(cls, value: HttpUrl | None) -> HttpUrl | None:
@@ -176,6 +183,10 @@ class Settings(BaseSettings):
                 f"SUPABASE_URL is for project {url_ref!r} but SUPABASE_DB_URL is for {db_ref!r}"
             )
         return self
+
+    @property
+    def allowed_email_set(self) -> frozenset[str]:
+        return frozenset(e.strip().lower() for e in self.allowed_emails.split(",") if e.strip())
 
     @property
     def features(self) -> dict[Feature, bool]:

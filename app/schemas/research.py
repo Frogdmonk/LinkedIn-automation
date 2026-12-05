@@ -199,3 +199,24 @@ class ResearchPostHit(BaseModel):
     post_date: datetime | None
     engagement_score: float | None
     quality_score: float | None
+
+
+class TopResearchPost(BaseModel):
+    """A research post as the dashboard lists it. Metrics stay None when unavailable."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: UUID
+    content: str
+    creator_name: str | None
+    platform: Platform | None
+    source_url: str | None
+    topic: str | None
+    post_date: datetime | None
+    metrics_observed_at: datetime | None
+    reactions: int | None
+    comments: int | None
+    reposts: int | None
+    engagement_score: float | None
+    quality_score: float | None
+    is_sample: bool

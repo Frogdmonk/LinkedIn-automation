@@ -29,12 +29,20 @@ ALLOWED_LICENSES = frozenset({"cc0", "pdm"})
 MIN_WIDTH = 800
 MAX_PHRASES_SEARCHED = 3
 DEFAULT_PAGE_SIZE = 20  # anonymous maximum
+# Photos of people risk personal and publicity rights (D-015). Openverse has no machine
+# tags, so detection is textual: these terms in the title or tags, or too few tags to know
+# what a photo shows, exclude it. Heuristic by nature: the reviewer confirms (D-022).
 EXCLUDED_TERMS = frozenset(
     {
         "person", "people", "man", "men", "woman", "women", "girl", "boy", "child",
-        "children", "face", "portrait", "selfie", "crowd", "logo", "brand", "trademark",
+        "children", "kid", "kids", "baby", "family", "human", "adult", "male", "female",
+        "face", "portrait", "selfie", "crowd", "group", "team", "meeting", "panel",
+        "speaker", "speaks", "audience", "conference", "event", "ceremony", "visit",
+        "president", "mayor", "minister", "ceo", "student", "students", "worker",
+        "workers", "santa", "claus", "logo", "brand", "trademark",
     }
 )  # fmt: skip
+MIN_TAGS = 3
 _TOKEN = re.compile(r"[a-z0-9]{3,}")
 _STOPWORDS = frozenset({"the", "and", "for", "with", "from", "into", "that", "this"})
 
@@ -97,7 +105,7 @@ def _to_candidate(raw: dict[str, Any], phrases: Sequence[str]) -> PhotoCandidate
         return None
     tag_names = [str(t.get("name", "")) for t in raw.get("tags") or [] if isinstance(t, dict)]
     text = f"{raw.get('title') or ''} {' '.join(tag_names)}"
-    if tokens(text) & EXCLUDED_TERMS:
+    if len(tag_names) < MIN_TAGS or tokens(text) & EXCLUDED_TERMS:
         return None
     return PhotoCandidate(
         asset_id=str(raw["id"]),

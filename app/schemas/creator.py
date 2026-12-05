@@ -67,3 +67,4 @@ class CreatorSummary(BaseModel):
     access_status: CreatorAccessStatus
     last_verified_at: datetime | None
     categories: frozenset[CreatorCategory]
+    post_count: int = 0

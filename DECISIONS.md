@@ -411,3 +411,32 @@ The external facts behind these decisions were checked against official document
     - The first two live runs (prompts v1 and v5) measured 0% first-draft pass rates. They were caused by the judge treating reasoning as unsupported fact, which v5 and v6 fix.
     - The v6 run could not execute because of the token cap. The script now refuses to record a baseline unless every brief produced output.
     - The v6 baseline is pending (T7.10).
+
+## D-022 — Dashboard: review actions as compare-and-set functions, an audit table, a loopback-only local identity
+
+- Date: 2026-12-05
+- Status: Accepted (implements D-004 and D-010 for Phase 8)
+- Context:
+  - The dashboard must let one reviewer approve, reject, edit, re-image and schedule posts.
+  - An approval must bind exact text and an exact image, and any later change must invalidate it (plan.md §11).
+  - Two browser tabs, or a stale screen, must never approve or overwrite content the reviewer did not see.
+  - Rejection, scheduling and image changes had no audit record.
+- Decision:
+  1. **Atomic review actions** (migration 0008): `approve_post`, `reject_post`, `edit_post`, `change_post_image` and `schedule_post`.
+     - Each locks the post and compares the status (and, for approvals and edits, the version, content hash and image) that the reviewer saw. A mismatch raises SQLSTATE `PT409`, which PostgREST returns as HTTP 409 and `ApprovalService` turns into `ReviewConflictError` ("reload").
+     - Which transitions are legal stays in `app/schemas/post.py`, used by the service and by the UI to enable buttons. It is not duplicated in SQL.
+  2. **Approvals.** An approval records the version, content hash, image and reviewer. An edit or image change revokes it and returns the post to review; rejection revokes it as well.
+  3. **Audit.** An append-only `post_events` table, protected by a trigger, records every review action with its actor. Tests that approve run in a rolled-back throwaway schema, because approvals and events can never be deleted from the real schema.
+  4. **Access (D-010).**
+     - `st.login` with Google OIDC and `ALLOWED_EMAILS`, checked by the shell and again by every mutating service.
+     - Locally, `DASHBOARD_DEV_EMAIL` is honoured only when the server is bound to loopback. That is server configuration, not request data, so no request can claim it remotely.
+  5. **Reads.**
+     - A post loads in one embedded PostgREST query; lists never fetch bodies or SVG.
+     - Counts are exact head requests, and creator post counts use aggregate embedding (no N+1).
+     - Read caches last 60–300 s and are cleared after every action; mutations are never cached.
+  6. **Photos.** Openverse results without at least 3 tags, or with person, event or brand terms, are dropped. Openverse has no machine tags, so this is heuristic, and the studio asks the reviewer to confirm a photo shows no identifiable person or logo. The generated graphic stays the default.
+  7. **Manual path.** Until Phase 9, the studio offers copy-ready text and a 2× PNG for posting manually (D-013). There is no Publish button that cannot work.
+- Consequences:
+  - On 2026-12-04 the two live drafts were approved through a local dashboard session that ran under the placeholder identity `reviewer@example.com`. Request logs show an interactive session; automated tests are ruled out by a write tripwire.
+  - `docs/DEPLOYMENT.md` and `.env.example` now say that `DASHBOARD_DEV_EMAIL` must be the reviewer's own email, because it is what the audit trail records.
+  - Regenerate and change topic need a slot to hold more than one post: an archived post plus a replacement. That requires relaxing `generated_posts.brief_id` uniqueness to non-archived posts, and keeping the old topic for de-duplication. Tracked as T8.12.

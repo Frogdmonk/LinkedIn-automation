@@ -6,16 +6,20 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from postgrest.types import CountMethod
 from supabase import Client
 
 from app.core.hashing import canonicalize_url, content_hash, normalized_text_hash
-from app.database.repositories.base import MAX_PAGE_SIZE, execute
+from app.database.repositories.base import MAX_PAGE_SIZE, execute, page_bounds
 from app.schemas.generation import ContextSource
 from app.schemas.research import (
     AnalysisPost,
+    CollectionMethod,
     ResearchPostHit,
     ResearchPostIn,
     ResearchSourceIn,
+    ResearchTopic,
+    TopResearchPost,
 )
 
 INSERT_BATCH_SIZE = 200
@@ -24,6 +28,10 @@ _UNIQUE_POST_KEYS = ("platform_post_id", "canonical_url", "content_hash", "norma
 _HIT_COLUMNS = "id,content,topic,source_url,post_date,engagement_score,quality_score"
 _ANALYSIS_COLUMNS = "id,content,topic,engagement_score,post_date,content_features"
 MAX_ANALYSIS_POSTS = 500
+_TOP_COLUMNS = (
+    "id,content,platform,source_url,topic,post_date,metrics_observed_at,reactions,comments,"
+    "reposts,engagement_score,quality_score,is_sample,creators(display_name)"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,14 +142,26 @@ class ResearchRepository:
             .eq("id", str(post_id))
         )
 
-    def top_sources(self, since: datetime, *, limit: int = 12) -> list[ContextSource]:
-        """Highest research-score sources published since `since` (generation context)."""
-        response = execute(
+    def top_sources(
+        self,
+        since: datetime,
+        *,
+        limit: int = 12,
+        methods: Sequence[CollectionMethod] = (),
+    ) -> list[ContextSource]:
+        """Highest research-score sources published since `since`, optionally only from
+        some collection methods (generation context; trend pages)."""
+        query = (
             self._client.table("research_sources")
             .select("id,source_title,source_url,summary,topic,research_score,publication_date")
             .gte("publication_date", since.isoformat())
-            .order("research_score", desc=True, nullsfirst=False)
-            .limit(max(1, min(limit, MAX_PAGE_SIZE)))
+        )
+        if methods:
+            query = query.in_("collection_method", [m.value for m in methods])
+        response = execute(
+            query.order("research_score", desc=True, nullsfirst=False).limit(
+                max(1, min(limit, MAX_PAGE_SIZE))
+            )
         )
         return [
             ContextSource(
@@ -169,6 +189,42 @@ class ResearchRepository:
             UUID(row["id"]): f"{row['source_title'] or ''}\n{row['summary'] or ''}"
             for row in response.data
         }
+
+    def topic_counts(self, since: datetime, until: datetime) -> dict[ResearchTopic, int]:
+        """Sources per topic published in [since, until): one exact head count per topic,
+        so the numbers are exact without transferring rows."""
+        counts: dict[ResearchTopic, int] = {}
+        for topic in ResearchTopic:
+            response = execute(
+                self._client.table("research_sources")
+                .select("id", count=CountMethod.exact, head=True)
+                .eq("topic", topic.value)
+                .gte("publication_date", since.isoformat())
+                .lt("publication_date", until.isoformat())
+            )
+            counts[topic] = response.count or 0
+        return counts
+
+    def top_posts(self, *, offset: int = 0, limit: int = 20) -> tuple[list[TopResearchPost], int]:
+        """Research posts by engagement score (unscored last), with the total count."""
+        start, end = page_bounds(offset, limit)
+        response = execute(
+            self._client.table("research_posts")
+            .select(_TOP_COLUMNS, count=CountMethod.exact)
+            .order("engagement_score", desc=True, nullsfirst=False)
+            .order("post_date", desc=True)
+            .range(start, end)
+        )
+        posts = [
+            TopResearchPost.model_validate(
+                {
+                    **{k: v for k, v in row.items() if k != "creators"},
+                    "creator_name": (row.get("creators") or {}).get("display_name"),
+                }
+            )
+            for row in response.data
+        ]
+        return posts, response.count or 0
 
     def purge_platform_posts(self, older_than: datetime) -> int:
         """Delete public-API posts whose metrics were last refreshed before `older_than`.

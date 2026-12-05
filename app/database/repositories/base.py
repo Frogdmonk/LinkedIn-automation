@@ -23,7 +23,9 @@ def execute(query: _Executable) -> Any:
     try:
         return query.execute()
     except APIError as exc:
-        raise RepositoryError(f"Supabase request failed ({exc.code}): {exc.message}") from None
+        raise RepositoryError(
+            f"Supabase request failed ({exc.code}): {exc.message}", code=exc.code
+        ) from None
     except httpx.HTTPError as exc:
         raise DatabaseUnavailableError(f"Supabase unreachable: {type(exc).__name__}") from None
 

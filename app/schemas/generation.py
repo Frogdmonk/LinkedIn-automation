@@ -46,6 +46,15 @@ class BriefStatus(StrEnum):
     FAILED = "failed"
 
 
+def render_post_text(
+    hook: str, body: str, takeaway: str | None, cta: str | None, hashtags: list[str]
+) -> str:
+    """The exact text posted to LinkedIn. Its hash is what an approval covers (plan.md
+    §11), so any edit invalidates the approval. The one layout for drafts and versions."""
+    tags = " ".join(f"#{tag.lstrip('#')}" for tag in hashtags)
+    return "\n\n".join(part for part in (hook, body, takeaway, cta, tags) if part)
+
+
 class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -130,10 +139,7 @@ class PostDraft(_Frozen):
     structure: str | None = None
 
     def rendered_text(self) -> str:
-        """The exact text posted to LinkedIn. Its hash is what an approval covers
-        (plan.md §11), so any edit invalidates the approval."""
-        tags = " ".join(f"#{tag.lstrip('#')}" for tag in self.hashtags)
-        return f"{self.hook}\n\n{self.body}\n\n{self.takeaway}\n\n{self.cta}\n\n{tags}"
+        return render_post_text(self.hook, self.body, self.takeaway, self.cta, self.hashtags)
 
 
 class ValidationResult(_Frozen):

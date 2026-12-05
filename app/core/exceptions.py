@@ -31,9 +31,16 @@ class DatabaseUnavailableError(AppError):
 
 
 class RepositoryError(AppError):
-    """A database request was rejected (constraint, permission, malformed query)."""
+    """A database request was rejected (constraint, permission, malformed query).
+
+    `code` is the PostgREST/SQLSTATE code, for callers that react to specific failures.
+    """
 
     default_user_message = "The data could not be saved or loaded."
+
+    def __init__(self, message: str, *, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class MigrationError(AppError):
@@ -132,3 +139,15 @@ class TopicSelectionError(AppError):
     """No topic distinct from today's other post and recent posts could be chosen."""
 
     default_user_message = "No suitable new topic was found for this slot."
+
+
+class ReviewConflictError(AppError):
+    """A review action was based on a status or version that has since changed."""
+
+    default_user_message = "This post changed since you opened it. Reload it and review again."
+
+
+class NotAuthorizedError(AppError):
+    """The signed-in user is not on the dashboard allowlist (D-010)."""
+
+    default_user_message = "Your account is not allowed to review or publish posts."

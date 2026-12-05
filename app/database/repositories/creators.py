@@ -11,7 +11,7 @@ from app.schemas.creator import CreatorIn, CreatorSummary
 
 _SUMMARY_COLUMNS = (
     "id,display_name,profile_url,relevance_score,access_status,last_verified_at,"
-    "creator_categories(category)"
+    "creator_categories(category),research_posts(count)"
 )
 
 
@@ -69,8 +69,14 @@ class CreatorRepository:
         return [
             CreatorSummary.model_validate(
                 {
-                    **{k: v for k, v in row.items() if k != "creator_categories"},
+                    **{
+                        k: v
+                        for k, v in row.items()
+                        if k not in ("creator_categories", "research_posts")
+                    },
                     "categories": [c["category"] for c in row["creator_categories"]],
+                    # PostgREST aggregate embedding: [{"count": n}] (one query, no N+1)
+                    "post_count": row["research_posts"][0]["count"],
                 }
             )
             for row in response.data

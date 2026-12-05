@@ -56,8 +56,8 @@ A human reviews, edits and approves each draft in a Streamlit dashboard. Publish
 | Images | `app/images/` | LLM design spec → deterministic SVG in ten formats and three canvases (portrait default) → quality gate with correction → 2× PNG ✅ (primary), Openverse CC0/PDM search ✅, validation ✅, deterministic fallback ✅ (D-011, D-015, D-019, D-020) |
 | Orchestration | `app/graph/` | typed state ✅, 13 nodes over 12 service contracts ✅, bounded routing ✅, Postgres checkpoints in a private schema ✅, slot runner and ledger ✅ (D-007, D-018) |
 | Publishing | `app/publishing/` | LinkedIn OAuth, image upload, post creation, publishing service (D-013) |
-| Services | `app/services/` | content service and DraftStore ✅, post validation ✅, originality ✅, diversity ledger ✅, evaluation harness ✅, research ✅; approval and scheduling use-cases (Phase 8) |
-| UI | `app/dashboard/` | Streamlit pages: presentation only, every action calls a service |
+| Services | `app/services/` | content service and DraftStore ✅, post validation ✅, originality ✅, diversity ledger ✅, evaluation harness ✅, research ✅, approval service ✅, review support (advisory checks, validated photo search) ✅, research import ✅ |
+| UI | `app/dashboard/` | Streamlit pages ✅ (Approval Studio, Overview, Content History, Top Research, Trend Intelligence, Creator Intelligence, Settings): presentation only, every action calls a service; Google sign-in plus allowlist (D-010, D-022) |
 
 Dependency direction: `dashboard → services → (graph, agents, publishing) → (llm, research, images) → (database, schemas, core)`. Lower layers never import higher ones.
 
@@ -102,7 +102,7 @@ flowchart TD
 
 ## 5. Data and integrity rules
 
-- All writes that must be atomic (claim slot ✅, save draft ✅, approve, invalidate on edit, start and finish publish) are Postgres functions called by RPC (D-006).
+- All writes that must be atomic (claim slot ✅, save draft ✅, approve ✅, reject ✅, edit with invalidation ✅, change image ✅, schedule ✅, start and finish publish) are Postgres functions called by RPC (D-006). Review actions are compare-and-set on the status and version the reviewer saw (D-022).
 - Approvals store the version, text hash and image ID. Any edit creates a new version and invalidates the approval. Approval history is append-only.
 - Research records carry provenance (source URL, collection method and time, permission status, retrieval status). Unavailable engagement metrics are `NULL`, never estimated.
 - Deduplication order: source ID → canonical URL ✅ → content hash ✅ → normalised-text hash ✅, backed by unique constraints.

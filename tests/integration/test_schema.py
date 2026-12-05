@@ -6,7 +6,6 @@ Postgres DDL is transactional, so nothing persists. Skipped when no database is 
 (e.g. in CI).
 """
 
-import secrets
 from collections.abc import Generator
 from datetime import date
 
@@ -15,8 +14,7 @@ import pytest
 from psycopg import errors
 
 from app.core.config import Feature, load_settings
-from app.database.client import connect_postgres
-from app.database.migrator import discover_migrations
+from tests.support.db import throwaway_schema
 
 pytestmark = pytest.mark.integration
 
@@ -28,17 +26,8 @@ if not _settings.features[Feature.DATABASE] or _settings.supabase_db_url is None
 @pytest.fixture(scope="module")
 def conn() -> Generator[psycopg.Connection]:
     assert _settings.supabase_db_url is not None
-    connection = connect_postgres(_settings.supabase_db_url.get_secret_value())
-    schema = f"test_{secrets.token_hex(6)}"
-    try:
-        connection.execute(f"create schema {schema}")
-        connection.execute(f"set local search_path to {schema}, public, extensions")
-        for migration in discover_migrations():
-            connection.execute(migration.sql.encode("utf-8"))
+    with throwaway_schema(_settings.supabase_db_url.get_secret_value()) as connection:
         yield connection
-    finally:
-        connection.rollback()  # drops the schema and everything in it
-        connection.close()
 
 
 def violates(conn: psycopg.Connection, sql: str, params: tuple[object, ...] = ()) -> type:
